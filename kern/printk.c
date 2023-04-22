@@ -1,4 +1,4 @@
-#include <drivers/dev_cons.h>
+#include <console.h>
 #include <print.h>
 #include <printk.h>
 #include <trap.h>

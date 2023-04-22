@@ -2,53 +2,22 @@ OUTPUT_ARCH(riscv)
 
 ENTRY(_start)
 
-BASE_ADDRESS = 0x80200000;
-
-
-
-SECTIONS
-{
-
-  . = BASE_ADDRESS;
-
-  start_text = . ;
-  .text : {
-	*(.text.start_mos)
+SECTIONS {
+    kernel_start = .;
+    . = 0x80200000;
+    .text : {
+        *(.boot)
         *(.text)
     }
 
-  . = ALIGN(4K);
-  start_exc_vec = . ;
-  .exc_vec : {
-	*(.text.exc_vec)
+    .data : {
+        *(.data .data* .sdata .sdata*)
     }
 
-  . = ALIGN(4K);
-  end_text = . ;
-  start_bss = . ;
-  .bss  : {
-   *(.bss)
-   }
-
-  . = ALIGN(4K);
-  end_bss = . ;
-  start_data = . ;
-  .data : {
-        *(.data)
-        }
-
-  .sdata : {
-    *(.sdata)
-  }
-
-  . = ALIGN(4K);
-  end_data = . ;
-  start_kern_stk = . ;
-  .kern_stk : {
-        *(.data.stk)
-  }
-
-  . = ALIGN(4K);
-  end_kern_stk = . ;
-  end = . ;
+    .bss  : {
+        *(.bss .bss* .sbss .sbss*)
+    }
+    bss_end = .;
+    . = 0x80600000;
+    end = . ;
 }

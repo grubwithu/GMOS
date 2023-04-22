@@ -13,9 +13,6 @@
 
 void mips_init() {
 	printk("init.c:\tmips_init() is called\n");
-	printk("%-17d___\n", -15);
-	printk("%010d___\n", 45);
-	printk("%10d___\n", 13);
 	// lab2:
 	// mips_detect_memory();
 	// mips_vm_init();
@@ -44,8 +41,7 @@ void mips_init() {
 	// lab3:
 	// kclock_init();
 	// enable_irq();
-	while (1) {
-	}
+	halt();
 }
 
 #endif

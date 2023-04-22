@@ -3,11 +3,11 @@
 
 #ifndef __ASSEMBLER__
 
-extern void printcharc(char ch);
+void printcharc(char ch);
 
-extern int scancharc(void);
+int scancharc(void);
 
-extern void halt(void);
+void halt(void);
 
 #endif
 
