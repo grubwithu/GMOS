@@ -10,5 +10,5 @@ int scancharc(void) {
 }
 
 void halt(void) {
-    return SBI_HALT;
+    SBI_HALT;
 }

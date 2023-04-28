@@ -11,12 +11,18 @@
 #include <generated/init_override.h>
 #else
 
-void mips_init() {
-	printk("init.c:\tmips_init() is called\n");
+void riscv_init() {
+	printk("\nStarting...\n");
 	// lab2:
-	// mips_detect_memory();
-	// mips_vm_init();
-	// page_init();
+	riscv_detect_memory();
+	riscv_vm_init();
+	page_init();
+	// physical_memory_manage_check();
+	// page_check();
+	riscv_mmu_enable();
+	//riscv_mmu_test();
+	
+	
 
 	// lab3:
 	// env_init();
@@ -41,7 +47,21 @@ void mips_init() {
 	// lab3:
 	// kclock_init();
 	// enable_irq();
+	printLogo();
 	halt();
+}
+
+void printLogo() {
+	printk("\n");
+	printk(" $$$$$$\\  $$\\      $$\\  $$$$$$\\   $$$$$$\\  \n");
+	printk("$$  __$$\\ $$$\\    $$$ |$$  __$$\\ $$  __$$\\ \n");
+	printk("$$ /  \\__|$$$$\\  $$$$ |$$ /  $$ |$$ /  \\__|\n");
+	printk("$$ |$$$$\\ $$\\$$\\$$ $$ |$$ |  $$ |\\$$$$$$\\  \n");
+	printk("$$ |\\_$$ |$$ \\$$$  $$ |$$ |  $$ | \\____$$\\ \n");
+	printk("$$ |  $$ |$$ |\\$  /$$ |$$ |  $$ |$$\\   $$ |\n");
+	printk("\\$$$$$$  |$$ | \\_/ $$ | $$$$$$  |\\$$$$$$  |\n");
+	printk(" \\______/ \\__|     \\__| \\______/  \\______/ \n");
+	printk("\n\n");
 }
 
 #endif

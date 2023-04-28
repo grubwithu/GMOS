@@ -18,6 +18,8 @@ SECTIONS {
         *(.bss .bss* .sbss .sbss*)
     }
     bss_end = .;
+    . = 0x805FF000;
+    kpgdir = .;
     . = 0x80600000;
     end = . ;
 }

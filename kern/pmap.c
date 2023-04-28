@@ -4,12 +4,14 @@
 #include <pmap.h>
 #include <printk.h>
 
-/* These variables are set by mips_detect_memory() */
+/* These variables are set by riscv_detect_memory() */
 static u_long memsize; /* Maximum physical address */
 u_long npage;	       /* Amount of memory(in pages) */
 
 Pde *cur_pgdir;
+extern Pde kpgdir[];
 
+// extern struct Page kpgdir[];
 struct Page *pages;
 static u_long freemem;
 
@@ -19,14 +21,12 @@ struct Page_list page_free_list; /* Free list of physical pages */
  *   Read memory size from DEV_MP to initialize 'memsize' and calculate the corresponding 'npage'
  *   value.
  */
-void mips_detect_memory() {
-	/* Step 1: Initialize memsize. */
-	memsize = *(volatile u_int *)(KSEG1 | DEV_MP_ADDRESS | DEV_MP_MEMORY);
+void riscv_detect_memory() {
+	memsize = PHY_MEM_END - PHY_MEM_BEGIN;
 
-	/* Step 2: Calculate the corresponding 'npage' value. */
-	/* Exercise 2.1: Your code here. */
+	npage = memsize / BY2PG;
 
-	printk("Memory size: %lu KiB, number of pages: %lu\n", memsize / 1024, npage);
+	printk("Memory size: %lu KiB. Number of pages: %lu\n", memsize / 1024, npage);
 }
 
 /* Overview:
@@ -55,7 +55,7 @@ void *alloc(u_int n, u_int align, int clear) {
 	freemem = freemem + n;
 
 	// Panic if we're out of memory.
-	panic_on(PADDR(freemem) >= memsize);
+	panic_on(freemem - PHY_MEM_BEGIN >= memsize);
 
 	/* Step 4: Clear allocated chunk if parameter `clear` is set. */
 	if (clear) {
@@ -70,14 +70,12 @@ void *alloc(u_int n, u_int align, int clear) {
     Set up two-level page table.
    Hint:
     You can get more details about `UPAGES` and `UENVS` in include/mmu.h. */
-void mips_vm_init() {
-	/* Allocate proper size of physical memory for global array `pages`,
-	 * for physical memory management. Then, map virtual address `UPAGES` to
-	 * physical address `pages` allocated before. For consideration of alignment,
-	 * you should round up the memory size before map. */
+void riscv_vm_init() {
+	cur_pgdir = kpgdir;
+	memset(&kpgdir, 0, sizeof(struct Page));
 	pages = (struct Page *)alloc(npage * sizeof(struct Page), BY2PG, 1);
-	printk("to memory %x for struct Pages.\n", freemem);
-	printk("pmap.c:\t mips vm init success\n");
+	printk("Kern Page Directory: 0x%08X\n", cur_pgdir);
+	printk("Pages: from 0x%08X to 0x%08X\n", pages, freemem);
 }
 
 /* Overview:
@@ -90,15 +88,24 @@ void page_init(void) {
 	/* Step 1: Initialize page_free_list. */
 	/* Hint: Use macro `LIST_INIT` defined in include/queue.h. */
 	/* Exercise 2.3: Your code here. (1/4) */
-
+	LIST_INIT(&page_free_list);
 	/* Step 2: Align `freemem` up to multiple of BY2PG. */
 	/* Exercise 2.3: Your code here. (2/4) */
-
+	freemem = ROUND(freemem, BY2PG);
 	/* Step 3: Mark all memory below `freemem` as used (set `pp_ref` to 1) */
 	/* Exercise 2.3: Your code here. (3/4) */
-
 	/* Step 4: Mark the other memory as free. */
 	/* Exercise 2.3: Your code here. (4/4) */
+	u_long used = (freemem - PHY_MEM_BEGIN) / BY2PG;
+	//printk("==== npage: %lu, used: %lu ====\n", npage, used);
+	for (u_long i = 0; i < npage; i++) {
+		if (i < used) {
+			pages[i].pp_ref = 1;
+		} else {
+			pages[i].pp_ref = 0;
+			LIST_INSERT_HEAD(&page_free_list, pages + i, pp_link);
+		}
+	}
 
 }
 
@@ -119,13 +126,16 @@ int page_alloc(struct Page **new) {
 	/* Step 1: Get a page from free memory. If fails, return the error code.*/
 	struct Page *pp;
 	/* Exercise 2.4: Your code here. (1/2) */
-
+	if (LIST_EMPTY(&page_free_list)) {
+		return -E_NO_MEM ;
+	}
+	pp = LIST_FIRST(&page_free_list);
 	LIST_REMOVE(pp, pp_link);
 
 	/* Step 2: Initialize this page with zero.
 	 * Hint: use `memset`. */
 	/* Exercise 2.4: Your code here. (2/2) */
-
+	memset((void*) page2kva(pp), 0, BY2PG);
 	*new = pp;
 	return 0;
 }
@@ -140,7 +150,7 @@ void page_free(struct Page *pp) {
 	assert(pp->pp_ref == 0);
 	/* Just insert it into 'page_free_list'. */
 	/* Exercise 2.5: Your code here. */
-
+	LIST_INSERT_HEAD(&page_free_list, pp, pp_link);
 }
 
 /* Overview:
@@ -160,21 +170,35 @@ void page_free(struct Page *pp) {
  *   whether this function succeeds or not.
  */
 static int pgdir_walk(Pde *pgdir, u_long va, int create, Pte **ppte) {
+	//printk("Enter pgdir_walk\n");
 	Pde *pgdir_entryp;
 	struct Page *pp;
-
+	// printk("%X\n", pgdir);
 	/* Step 1: Get the corresponding page directory entry. */
 	/* Exercise 2.6: Your code here. (1/3) */
-
+	pgdir_entryp = (Pde*)((u_long) pgdir + (PDX(va) << 2));
 	/* Step 2: If the corresponding page table is not existent (valid) and parameter `create`
 	 * is set, create one. Set the permission bits 'PTE_D | PTE_V' for this new page in the
 	 * page directory.
 	 * If failed to allocate a new page (out of memory), return the error. */
 	/* Exercise 2.6: Your code here. (2/3) */
-
+	if ((*pgdir_entryp & PTE_V) && !(*pgdir_entryp & (PTE_R | PTE_W | PTE_X))) {
+		pp = pa2page(PTE_ADDR(*pgdir_entryp));
+	} else {
+		if (create) {
+			int code = page_alloc(&pp);
+			if (code != 0) return code;
+			pp->pp_ref = 1;
+			*pgdir_entryp = PTE_V | PTE_G | (page2kva(pp) >> 2);
+			*pgdir_entryp &= ~(PTE_X | PTE_W | PTE_R);
+		} else {
+			*ppte = NULL;
+			return 0;
+		}
+	}
 	/* Step 3: Assign the kernel virtual address of the page table entry to '*ppte'. */
 	/* Exercise 2.6: Your code here. (3/3) */
-
+	*ppte = (Pte*)(page2kva(pp) | (PTX(va) << 2));
 	return 0;
 }
 
@@ -196,27 +220,30 @@ int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) 
 	/* Step 1: Get corresponding page table entry. */
 	pgdir_walk(pgdir, va, 0, &pte);
 
+
 	if (pte && (*pte & PTE_V)) {
-		if (pa2page(*pte) != pp) {
+		if (pa2page(PTE_ADDR(*pte)) != pp) {
 			page_remove(pgdir, asid, va);
 		} else {
 			tlb_invalidate(asid, va);
-			*pte = page2pa(pp) | perm | PTE_V;
+			*pte |= perm | PTE_V | PTE_A;
 			return 0;
 		}
 	}
 
 	/* Step 2: Flush TLB with 'tlb_invalidate'. */
 	/* Exercise 2.7: Your code here. (1/3) */
-
+	tlb_invalidate(asid, va);
 	/* Step 3: Re-get or create the page table entry. */
 	/* If failed to create, return the error. */
 	/* Exercise 2.7: Your code here. (2/3) */
-
+	int code = pgdir_walk(pgdir, va, 1, &pte);
+	if (code != 0) return code;
 	/* Step 4: Insert the page to the page table entry with 'perm | PTE_V' and increase its
 	 * 'pp_ref'. */
 	/* Exercise 2.7: Your code here. (3/3) */
-
+	*pte = (page2kva(pp) >> 2) | perm | PTE_V;
+	pp->pp_ref++;
 	return 0;
 }
 
@@ -231,7 +258,6 @@ struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte) {
 
 	/* Step 1: Get the page table entry. */
 	pgdir_walk(pgdir, va, 0, &pte);
-
 	/* Hint: Check if the page table entry doesn't exist or is not valid. */
 	if (pte == NULL || (*pte & PTE_V) == 0) {
 		return NULL;
@@ -239,7 +265,7 @@ struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte) {
 
 	/* Step 2: Get the corresponding Page struct. */
 	/* Hint: Use function `pa2page`, defined in include/pmap.h . */
-	pp = pa2page(*pte);
+	pp = pa2page(PTE_ADDR(*pte));
 	if (ppte) {
 		*ppte = pte;
 	}
@@ -279,6 +305,7 @@ void page_remove(Pde *pgdir, u_int asid, u_long va) {
 	tlb_invalidate(asid, va);
 	return;
 }
+
 
 /* Overview:
  *   Invalidate the TLB entry with specified 'asid' and virtual address 'va'.
@@ -484,4 +511,33 @@ void page_check(void) {
 	page_free(pp2);
 
 	printk("page_check() succeeded!\n");
+}
+
+void riscv_mmu_enable() {
+	for (u_int addr = PHY_MEM_BEGIN, i = 0; addr < PHY_MEM_END; addr+=BY2PG) {
+		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
+	}
+	asm("csrrs x0, sstatus, %0" : :"r"(1 << 18));
+	asm("csrrs x0, satp, %0" : :"r"(PPN(cur_pgdir) | 0x80000000));
+	asm("sfence.vma");
+	printk("Sv32 Virtual-Memory: MMU enabled.\n");
+}
+
+static void va_walk(u_int va) {
+	printk("\n");
+	printk("VA\t= 0x%08X\n", va);
+	printk("pgdir\t= 0x%08X\n", cur_pgdir);
+	Pde* pde = cur_pgdir + PDX(va);
+	printk("pde\t= 0x%08X\n", pde);
+	printk("*pde\t= 0x%08X\tpde[31:10] = 0x%X\tpde[9:0] = %010b\n", *pde, PTE_ADDR(*pde) >> 12, *pde & 0x3FF);
+	Pte* pte = ((Pte*)PTE_ADDR(*pde)) + PTX(va);
+	printk("pte\t= 0x%08X\n", pte);
+	printk("*pte\t= 0x%08X\tpte[31:10] = 0x%X\tpde[9:0] = %010b\n", *pte, PTE_ADDR(*pte) >> 12, *pte & 0x3FF);
+	printk("PA\t= 0x%8X\n", PTE_ADDR(*pte) + (va & 0xFFF));
+	printk("\n");
+}
+
+void riscv_mmu_test() {
+	va_walk(0x80200000);
+	va_walk(0x80246388);
 }

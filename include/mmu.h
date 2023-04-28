@@ -9,7 +9,7 @@
 #define PDSHIFT 22 // log2(PDMAP)
 #define PDX(va) ((((u_long)(va)) >> 22) & 0x03FF)
 #define PTX(va) ((((u_long)(va)) >> 12) & 0x03FF)
-#define PTE_ADDR(pte) ((u_long)(pte) & ~0xFFF)
+#define PTE_ADDR(pte) (((u_long)(pte) & ~0x3FF) << 2)
 
 // Page number field of an address
 #define PPN(va) (((u_long)(va)) >> 12)
@@ -17,31 +17,43 @@
 
 /* Page Table/Directory Entry flags */
 
+// Valid bit. If 0 any address matching this entry will cause a tlb miss exception (TLBL/TLBS).
+#define PTE_V (0x01UL)
+
+// Read bit. 1 to allow read.
+#define PTE_R (0x01UL << 1)
+
+// Write bit. 1 to allow writes.
+#define PTE_W (0x01UL << 2)
+
+// Executable bit.
+#define PTE_X (0x01UL << 3)
+
+// User mode bit. If 1 this entry can be used in user mode when mapping.
+#define PTE_U (0x01UL << 4)
+
 // Global bit. When the G bit in a TLB entry is set, that TLB entry will match solely on the VPN
 // field, regardless of whether the TLB entry’s ASID field matches the value in EntryHi.
-#define PTE_G 0x0100
+#define PTE_G (0x01UL << 5)
 
-// Valid bit. If 0 any address matching this entry will cause a tlb miss exception (TLBL/TLBS).
-#define PTE_V 0x0200
+// Accessed bit. If 1 this entry has been read or written.
+#define PTE_A (0x01UL << 6)
 
-// Dirty bit, but really a write-enable bit. 1 to allow writes, 0 and any store using this
-// translation will cause a tlb mod exception (TLB Mod).
-#define PTE_D 0x0400
-
-// Uncacheable bit. 0 to make the access cacheable, 1 for uncacheable.
-#define PTE_N 0x0800
+// Dirty bit, If 1 this entry has been changed by virtual address.
+#define PTE_D (0x01UL << 7)
 
 // Copy On Write. Reserved for software, used by fork.
-#define PTE_COW 0x0001
+// This bit use 'RSW'
+#define PTE_COW (0x01UL << 8)
 
 // Shared memmory. Reserved for software, used by fork.
-#define PTE_LIBRARY 0x0004
+#define PTE_LIBRARY (0x01UL << 9)
 
 // Memory segments (32-bit kernel mode addresses)
-#define KUSEG 0x00000000U
-#define KSEG0 0x80000000U
-#define KSEG1 0xA0000000U
-#define KSEG2 0xC0000000U
+#define PHY_MEM_BEGIN 0x80000000UL
+#define PHY_MEM_KERNEL_BEGIN 0x80200000UL
+#define PHY_MEM_KERNEL_END 0x80600000UL
+#define PHY_MEM_END 0x84000000UL
 
 /*
  * Part 2.  Our conventions.
@@ -122,22 +134,20 @@ extern u_long npage;
 typedef u_long Pde;
 typedef u_long Pte;
 
+/**
+ * 由于 RISC-V 在未开启 MMU 时全部是直接映射，
+ * 所以不存在 kva 和 pa 的地址转换，
+ * 同一个物理地址的 kva 和 pa 一定是完全相同的。
+ * 并且在建立内存映射机制时，应该对内核所在的 0x80200000 ~ 0x80600000 映射到相应的虚拟地址上。
+*/
 #define PADDR(kva)                                                                                 \
 	({                                                                                         \
-		u_long a = (u_long)(kva);                                                          \
-		if (a < ULIM)                                                                      \
-			panic("PADDR called with invalid kva %08lx", a);                           \
-		a - ULIM;                                                                          \
+		kva;                                                                  \
 	})
 
-// translates from physical address to kernel virtual address
 #define KADDR(pa)                                                                                  \
 	({                                                                                         \
-		u_long ppn = PPN(pa);                                                              \
-		if (ppn >= npage) {                                                                \
-			panic("KADDR called with invalid pa %08lx", (u_long)pa);                   \
-		}                                                                                  \
-		(pa) + ULIM;                                                                       \
+		pa;                                                                  \
 	})
 
 #define assert(x)                                                                                  \
