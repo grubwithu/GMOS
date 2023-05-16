@@ -11,6 +11,8 @@
 #define SBI_REMOTE_SFENCE_VMA_ASID 7
 #define SBI_SHUTDOWN 8
 
+#define SBI_SET_TIMER_EXT 0x54494D45UL
+
 #define SBI_ECALL(__num, __a0, __a1, __a2)                           \
 ({                                                                  \
     register unsigned long a0 asm("a0") = (unsigned long)(__a0);    \

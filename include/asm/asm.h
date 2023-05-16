@@ -5,7 +5,7 @@
  * LEAF - declare leaf routine
  */
 #define LEAF(name) \
-    .align 2; \
+    .align 4; \
     .global name; \
     .type name, @function; \
 name:

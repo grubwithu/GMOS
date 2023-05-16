@@ -1,15 +1,10 @@
 #include <asm/asm.h>
 #include <env.h>
-#include <kclock.h>
 #include <pmap.h>
 #include <printk.h>
+#include <kclock.h>
 #include <trap.h>
 
-// When build with 'make test lab=?_?', we will replace your 'mips_init' with a generated one from
-// 'tests/lab?_?'.
-#ifdef MOS_INIT_OVERRIDDEN
-#include <generated/init_override.h>
-#else
 
 void riscv_init() {
 	printk("\nStarting...\n");
@@ -20,16 +15,15 @@ void riscv_init() {
 	// physical_memory_manage_check();
 	// page_check();
 	riscv_mmu_enable();
-	//riscv_mmu_test();
-	
-	
+	// riscv_mmu_test();
 
 	// lab3:
-	// env_init();
-
+	env_init();
 	// lab3:
-	// ENV_CREATE_PRIORITY(user_bare_loop, 1);
-	// ENV_CREATE_PRIORITY(user_bare_loop, 2);
+	ENV_CREATE_PRIORITY(user_bare_loop, 1);
+	ENV_CREATE_PRIORITY(user_bare_loop, 2);
+	ENV_CREATE_PRIORITY(user_bare_loop, 4);
+	trap_begin();
 
 	// lab4:
 	// ENV_CREATE(user_tltest);
@@ -47,8 +41,8 @@ void riscv_init() {
 	// lab3:
 	// kclock_init();
 	// enable_irq();
+	// printLogo();
 	printLogo();
-	halt();
 }
 
 void printLogo() {
@@ -64,4 +58,4 @@ void printLogo() {
 	printk("\n\n");
 }
 
-#endif
+

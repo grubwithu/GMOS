@@ -10,15 +10,20 @@ struct Trapframe {
 	unsigned long regs[32];
 
 	/* Saved special registers. */
-	unsigned long cp0_status;
-	unsigned long hi;
-	unsigned long lo;
-	unsigned long cp0_badvaddr;
-	unsigned long cp0_cause;
-	unsigned long cp0_epc;
+	unsigned long sstatus;
+	unsigned long sie;
+	unsigned long stvec;
+	unsigned long scounteren;
+	unsigned long sscratch;
+	unsigned long sepc;
+	unsigned long scause;
+	unsigned long stval;
+	unsigned long sip;
+	unsigned long satp;
 };
 
 void print_tf(struct Trapframe *tf);
+void trap_begin();
 
 #endif /* !__ASSEMBLER__ */
 
@@ -62,16 +67,15 @@ void print_tf(struct Trapframe *tf);
 #define TF_REG30 ((TF_REG29) + 4)
 #define TF_REG31 ((TF_REG30) + 4)
 
-#define TF_STATUS ((TF_REG31) + 4)
+#define TF_SSTATUS ((TF_REG31) + 4)
+#define TF_SIE ((TF_SSTATUS) + 4)
+#define TF_STVEC ((TF_SIE) + 4)
+#define TF_SCOUNTEREN ((TF_STVEC) + 4)
+#define TF_SSCRATCH ((TF_SCOUNTEREN) + 4)
+#define TF_SEPC ((TF_SSCRATCH) + 4)
+#define TF_SCAUSE ((TF_SEPC) + 4)
+#define TF_STVAL ((TF_SCAUSE) + 4)
+#define TF_SIP ((TF_STVAL) + 4)
+#define TF_SATP ((TF_SIP) + 4)
 
-#define TF_HI ((TF_STATUS) + 4)
-#define TF_LO ((TF_HI) + 4)
-
-#define TF_BADVADDR ((TF_LO) + 4)
-#define TF_CAUSE ((TF_BADVADDR) + 4)
-#define TF_EPC ((TF_CAUSE) + 4)
-/*
- * Size of stack frame, word/double word alignment
- */
-#define TF_SIZE ((TF_EPC) + 4)
 #endif /* _TRAP_H_ */

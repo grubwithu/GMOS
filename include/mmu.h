@@ -142,12 +142,12 @@ typedef u_long Pte;
 */
 #define PADDR(kva)                                                                                 \
 	({                                                                                         \
-		kva;                                                                  \
+		(u_int) kva;                                                                  \
 	})
 
 #define KADDR(pa)                                                                                  \
 	({                                                                                         \
-		pa;                                                                  \
+		(u_int) pa;                                                                  \
 	})
 
 #define assert(x)                                                                                  \

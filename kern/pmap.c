@@ -1,5 +1,6 @@
 #include <drivers/dev_mp.h>
 #include <env.h>
+#include <asm/csrdef.h>
 #include <mmu.h>
 #include <pmap.h>
 #include <printk.h>
@@ -513,14 +514,18 @@ void page_check(void) {
 	printk("page_check() succeeded!\n");
 }
 
-void riscv_mmu_enable() {
+void riscv_mmu_enable(void) {
 	for (u_int addr = PHY_MEM_BEGIN, i = 0; addr < PHY_MEM_END; addr+=BY2PG) {
 		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
 	}
-	asm("csrrs x0, sstatus, %0" : :"r"(1 << 18));
+	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
+	pgdir_refresh();
+	printk("Sv32 Virtual-Memory: MMU enabled.\n");
+}
+
+void pgdir_refresh(void) {
 	asm("csrrs x0, satp, %0" : :"r"(PPN(cur_pgdir) | 0x80000000));
 	asm("sfence.vma");
-	printk("Sv32 Virtual-Memory: MMU enabled.\n");
 }
 
 static void va_walk(u_int va) {
