@@ -32,7 +32,7 @@ void handle_time_int(struct Trapframe *tf) {
     }
     schedule(0);
     *tf = curenv->env_tf;
-    printk("Running Env %d\n", curenv->env_id);
+    // printk("Running Env %d\n", curenv->env_id);
     clock_set_next_event();
 }
 

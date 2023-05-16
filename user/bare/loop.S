@@ -7,7 +7,13 @@
 #	ENV_CREATE_PRIORITY(user_bare_loop, 2);
 # - Then build the kernel with `CFLAGS=-DMOS_SCHED_MAX_TICKS=100 make`
 
+.data
+	.ascii "Hello World"
+
 .text
 .globl _start
 _start:
+	li 		a7, 1
+	li      a0, 65
+	ecall
 	j       _start

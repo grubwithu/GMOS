@@ -19,11 +19,8 @@ void riscv_init() {
 
 	// lab3:
 	env_init();
-	// lab3:
 	ENV_CREATE_PRIORITY(user_bare_loop, 1);
 	ENV_CREATE_PRIORITY(user_bare_loop, 2);
-	ENV_CREATE_PRIORITY(user_bare_loop, 4);
-	trap_begin();
 
 	// lab4:
 	// ENV_CREATE(user_tltest);
@@ -43,6 +40,8 @@ void riscv_init() {
 	// enable_irq();
 	// printLogo();
 	printLogo();
+	trap_begin();
+
 }
 
 void printLogo() {
