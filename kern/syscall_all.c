@@ -366,8 +366,8 @@ int sys_ipc_recv(u_int dstva) {
 	curenv->env_status = ENV_NOT_RUNNABLE;
 	TAILQ_REMOVE(&env_sched_list, curenv, env_sched_link);
 	/* Step 5: Give up the CPU and block until a message is received. */
-	_tf_temp->regs[10] = 0;
-	_tf_temp->sepc += 4;
+	curenv->env_tf = *_tf_temp;
+	curenv->env_tf.regs[10] = 0;
 	schedule(1);
 }
 
