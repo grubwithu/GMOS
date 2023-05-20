@@ -7,11 +7,6 @@
 #include <sched.h>
 #include <kclock.h>
 
-// extern void handle_int(void);
-// extern void handle_tlb(void);
-// extern void handle_sys(void);
-// extern void handle_mod(void);
-extern void handle_reserved(void);
 void handle_time_int();
 
 extern void exception_handlers();
@@ -20,20 +15,33 @@ void _exception_handlers();
  *   The fallback handler when an unknown exception code is encountered.
  *   'genex.S' wraps this function in 'handle_reserved'.
  */
-void do_reserved(struct Trapframe *tf) {
-	print_tf(tf);
+void handle_reserved(struct Trapframe *tf) {
+	// print_tf(tf);
 	panic("Unknown ExcCode 0x%X", (tf->scause));
 }
 
+void handle_syscall(struct Trapframe *tf) {
+    do_syscall(tf);
+}
+
+void handle_mem_cow(struct Trapframe *tf) {
+    if (tf->stval >= UTOP) {
+        panic("ERROR: Memory cannot be read or written.");
+        halt();
+    } else {
+        do_tlb_mod(tf);
+    }
+}
+
 void handle_time_int(struct Trapframe *tf) {
-    // printk("Got Time int\n");
     if (curenv) {
         curenv->env_tf = *tf;
     }
-    schedule(0);
-    *tf = curenv->env_tf;
-    // printk("Running Env %d\n", curenv->env_id);
+
     clock_set_next_event();
+    schedule(0);
+    // printk("Running Env %d\n", curenv->env_id);
+    panic("Unreachable Line\n");
 }
 
 void _exception_handlers(struct Trapframe *tf) {
@@ -46,7 +54,20 @@ void _exception_handlers(struct Trapframe *tf) {
             break;
         
         default:
-            do_reserved(tf);
+            handle_reserved(tf);
+            break;
+        }
+    } else {
+        switch (tf->scause)
+        {
+        case 0x8: // Environment call from U-mode
+            handle_syscall(tf);
+            break;
+        case 0xf: // Store/AMO page fault
+            handle_mem_cow(tf);
+            break;
+        default:
+            handle_reserved(tf);
             break;
         }
     }
@@ -55,5 +76,4 @@ void _exception_handlers(struct Trapframe *tf) {
 void trap_begin(void) {
     u_int stvec = ((u_int)exception_handlers & 0xFFFFFFFCUL);
     asm("csrrw x0, stvec, %0" : :"r"(stvec));
-    clock_init();
 }

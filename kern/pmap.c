@@ -12,7 +12,7 @@ u_long npage;	       /* Amount of memory(in pages) */
 Pde *cur_pgdir;
 extern Pde kpgdir[];
 
-// extern struct Page kpgdir[];
+
 struct Page *pages;
 static u_long freemem;
 
@@ -227,7 +227,7 @@ int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) 
 			page_remove(pgdir, asid, va);
 		} else {
 			tlb_invalidate(asid, va);
-			*pte |= perm | PTE_V | PTE_A;
+			*pte  = ((*pte) & ~0x3FFUL) | perm | PTE_A | PTE_V;
 			return 0;
 		}
 	}
@@ -316,7 +316,7 @@ void page_remove(Pde *pgdir, u_int asid, u_long va) {
  *   'tlb_out' is defined in mm/tlb_asm.S
  */
 void tlb_invalidate(u_int asid, u_long va) {
-	tlb_out(PTE_ADDR(va) | (asid << 6));
+	tlb_out(asid, va);
 }
 
 void physical_memory_manage_check(void) {
@@ -515,17 +515,14 @@ void page_check(void) {
 }
 
 void riscv_mmu_enable(void) {
+	// 建立内核自己的页表，等值映射内存中的任意地址
 	for (u_int addr = PHY_MEM_BEGIN, i = 0; addr < PHY_MEM_END; addr+=BY2PG) {
 		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
 	}
+	
 	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
 	pgdir_refresh();
 	printk("Sv32 Virtual-Memory: MMU enabled.\n");
-}
-
-void pgdir_refresh(void) {
-	asm("csrrs x0, satp, %0" : :"r"(PPN(cur_pgdir) | 0x80000000));
-	asm("sfence.vma");
 }
 
 static void va_walk(u_int va) {
@@ -540,6 +537,16 @@ static void va_walk(u_int va) {
 	printk("*pte\t= 0x%08X\tpte[31:10] = 0x%X\tpde[9:0] = %010b\n", *pte, PTE_ADDR(*pte) >> 12, *pte & 0x3FF);
 	printk("PA\t= 0x%8X\n", PTE_ADDR(*pte) + (va & 0xFFF));
 	printk("\n");
+}
+
+void pgdir_refresh(void) {
+	u_int value = (PPN(cur_pgdir) | 0x80000000);
+	if (curenv != NULL) {
+		value |= (curenv->env_asid) << 22;
+	}
+	// printk("changed to %x\n", value);
+	asm("csrrw x0, satp, %0" : :"r"(value));
+	asm("sfence.vma");
 }
 
 void riscv_mmu_test() {

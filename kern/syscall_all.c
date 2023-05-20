@@ -4,8 +4,11 @@
 #include <printk.h>
 #include <sched.h>
 #include <syscall.h>
+#include <trap.h>
 
 extern struct Env *curenv;
+
+struct Trapframe *_tf_temp;
 
 /* Overview:
  * 	This function is used to print a character on screen.
@@ -177,6 +180,7 @@ int sys_mem_map(u_int srcid, u_int srcva, u_int dstid, u_int dstva, u_int perm) 
 	if (is_illegal_va(srcva) || is_illegal_va(dstva)) {
 		return -E_INVAL;
 	}
+
 	/* Step 2: Convert the 'srcid' to its corresponding 'struct Env *' using 'envid2env'. */
 	/* Exercise 4.5: Your code here. (2/4) */
 	try(envid2env(srcid, &srcenv, 1));
@@ -244,11 +248,11 @@ int sys_exofork(void) {
 
 	/* Step 2: Copy the current Trapframe below 'KSTACKTOP' to the new env's 'env_tf'. */
 	/* Exercise 4.9: Your code here. (2/4) */
-	e->env_tf = *((struct Trapframe *)KSTACKTOP - 1);
+	e->env_tf = *_tf_temp;
 
 	/* Step 3: Set the new env's 'env_tf.regs[2]' to 0 to indicate the return value in child. */
 	/* Exercise 4.9: Your code here. (3/4) */
-	e->env_tf.regs[2] = 0;
+	e->env_tf.regs[10] = 0;
 
 	/* Step 4: Set up the new env's 'env_status' and 'env_pri'.  */
 	/* Exercise 4.9: Your code here. (4/4) */
@@ -285,7 +289,7 @@ int sys_set_env_status(u_int envid, u_int status) {
 
 	/* Step 3: Update 'env_sched_list' if the 'env_status' of 'env' is being changed. */
 	/* Exercise 4.14: Your code here. (3/3) */
-	if (env->env_status != ENV_RUNNABLE) {
+	if (env->env_status != status) {
 		if (env->env_status == ENV_RUNNABLE) {
 			TAILQ_REMOVE(&env_sched_list, env, env_sched_link);
 		} else {
@@ -316,7 +320,7 @@ int sys_set_trapframe(u_int envid, struct Trapframe *tf) {
 	struct Env *env;
 	try(envid2env(envid, &env, 1));
 	if (env == curenv) {
-		*((struct Trapframe *)KSTACKTOP - 1) = *tf;
+		*_tf_temp = *tf;
 		// return `tf->regs[2]` instead of 0, because return value overrides regs[2] on
 		// current trapframe.
 		return tf->regs[2];
@@ -362,7 +366,8 @@ int sys_ipc_recv(u_int dstva) {
 	curenv->env_status = ENV_NOT_RUNNABLE;
 	TAILQ_REMOVE(&env_sched_list, curenv, env_sched_link);
 	/* Step 5: Give up the CPU and block until a message is received. */
-	((struct Trapframe *)KSTACKTOP - 1)->regs[2] = 0;
+	_tf_temp->regs[10] = 0;
+	_tf_temp->sepc += 4;
 	schedule(1);
 }
 
@@ -463,15 +468,7 @@ int sys_cgetc(void) {
  */
 int sys_write_dev(u_int va, u_int pa, u_int len) {
 	/* Exercise 5.1: Your code here. (1/2) */
-	if (is_illegal_va_range(va, len)) {
-		return -E_INVAL;
-	}
-	if (!((pa >= 0x10000000UL && pa + len <= 0x10000020UL) ||
-		  (pa >= 0x13000000UL && pa + len <= 0x13004200UL) ||
-		  (pa >= 0x15000000UL && pa + len <= 0x15000200UL))) {
-		return -E_INVAL;
-	}
-	memcpy(K1ADDR(pa), va, len);
+
 	return 0;
 }
 
@@ -488,16 +485,18 @@ int sys_write_dev(u_int va, u_int pa, u_int len) {
  */
 int sys_read_dev(u_int va, u_int pa, u_int len) {
 	/* Exercise 5.1: Your code here. (2/2) */
-	if (is_illegal_va_range(va, len)) {
-		return -E_INVAL;
-	}
-	if (!((pa >= 0x10000000UL && pa + len <= 0x10000020UL) ||
-		  (pa >= 0x13000000UL && pa + len <= 0x13004200UL) ||
-		  (pa >= 0x15000000UL && pa + len <= 0x15000200UL))) {
-		return -E_INVAL;
-	}
-	memcpy(va, K1ADDR(pa), len);
+
 	return 0;
+}
+
+int sys_get_page_table_entry(u_int va, u_int* pte) {
+	Pte* _pte;
+	if (page_lookup(curenv->env_pgdir, va, &_pte) == NULL) {
+		return -E_INVAL;
+	} else {
+		*pte = *_pte;
+		return 0;
+	}
 }
 
 void *syscall_table[MAX_SYSNO] = {
@@ -519,6 +518,7 @@ void *syscall_table[MAX_SYSNO] = {
     [SYS_cgetc] = sys_cgetc,
     [SYS_write_dev] = sys_write_dev,
     [SYS_read_dev] = sys_read_dev,
+	[SYS_get_page_table_entry] = sys_get_page_table_entry,
 };
 
 /* Overview:
@@ -533,34 +533,38 @@ void *syscall_table[MAX_SYSNO] = {
  */
 void do_syscall(struct Trapframe *tf) {
 	int (*func)(u_int, u_int, u_int, u_int, u_int);
-	int sysno = tf->regs[4];
+	int sysno = tf->regs[10];
 	if (sysno < 0 || sysno >= MAX_SYSNO) {
-		tf->regs[2] = -E_NO_SYS;
+		tf->regs[10] = -E_NO_SYS;
 		return;
 	}
 
 	/* Step 1: Add the EPC in 'tf' by a word (size of an instruction). */
 	/* Exercise 4.2: Your code here. (1/4) */
-	tf->cp0_epc += sizeof(unsigned long);
+	tf->sepc += sizeof(unsigned long);
 
 	/* Step 2: Use 'sysno' to get 'func' from 'syscall_table'. */
 	/* Exercise 4.2: Your code here. (2/4) */
 	func = syscall_table[sysno];
 	/* Step 3: First 3 args are stored in $a1, $a2, $a3. */
-	u_int arg1 = tf->regs[5];
-	u_int arg2 = tf->regs[6];
-	u_int arg3 = tf->regs[7];
-
-	/* Step 4: Last 2 args are stored in stack at [$sp + 16 bytes], [$sp + 20 bytes]. */
-	u_int arg4, arg5;
+	u_int arg1 = tf->regs[11];
+	u_int arg2 = tf->regs[12];
+	u_int arg3 = tf->regs[13];
+	u_int arg4 = tf->regs[14];
+	u_int arg5 = tf->regs[15];
 	/* Exercise 4.2: Your code here. (3/4) */
-	arg4 = *(u_int*)(((void*)tf->regs[29]) + 16);
-	arg5 = *(u_int*)(((void*)tf->regs[29]) + 20);
+	// arg4 = *(u_int*)(((void*)tf->regs[2]) + 16);
+	// arg5 = *(u_int*)(((void*)tf->regs[2]) + 20);
+
+	/**
+	 * 由于在 SAVE_ALL 时放弃了 KSTACKTOP-1 的设计，因此这地方用一个全局变量来代替。
+	*/
+	_tf_temp = tf;
 
 	/* Step 5: Invoke 'func' with retrieved arguments and store its return value to $v0 in 'tf'.
 	 */
 	/* Exercise 4.2: Your code here. (4/4) */
-	tf->regs[2] = func(arg1, arg2, arg3, arg4, arg5);
 
+	tf->regs[10] = func(arg1, arg2, arg3, arg4, arg5);
 
 }

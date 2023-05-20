@@ -1,6 +1,5 @@
 #ifndef LIB_H
 #define LIB_H
-#include <args.h>
 #include <env.h>
 #include <fd.h>
 #include <mmu.h>
@@ -8,8 +7,6 @@
 #include <syscall.h>
 #include <trap.h>
 
-#define vpt ((volatile Pte *)UVPT)
-#define vpd ((volatile Pde *)(UVPT + (PDX(UVPT) << PGSHIFT)))
 #define envs ((volatile struct Env *)UENVS)
 #define pages ((volatile struct Page *)UPAGES)
 
@@ -68,6 +65,7 @@ int syscall_ipc_recv(void *dstva);
 int syscall_cgetc();
 int syscall_write_dev(void *src, u_int pa, u_int len);
 int syscall_read_dev(void *dst, u_int pa, u_int len);
+int syscall_get_page_table_entry(u_int va, u_int *pte);
 
 // ipc.c
 void ipc_send(u_int whom, u_int val, const void *srcva, u_int perm);

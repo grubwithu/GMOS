@@ -8,7 +8,7 @@ int main() {
 	if ((who = fork()) != 0) {
 		// get the ball rolling
 		debugf("\n@@@@@send 0 from %x to %x\n", syscall_getenvid(), who);
-		ipc_send(who, 0, 0, 0);
+		ipc_send(who, 10086, 0, 0);
 	}
 
 	for (;;) {

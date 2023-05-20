@@ -8,6 +8,7 @@
 .macro SAVE_ALL
 
 	csrw	sscratch, sp #保存原先的栈顶指针到sscratch
+	li 		sp, KSTACKTOP
 	addi	sp, sp, -TF_SIZE
 	sw      x0, TF_REG0(sp)
 	sw      x1, TF_REG1(sp)
@@ -78,10 +79,13 @@
  * that a modified IE mask will be nullified.
  */
 .macro RESTORE_SOME
+	
 	lw		t0, TF_SSTATUS(sp)
 	csrw 	sstatus, t0
 	lw 		t0, TF_SEPC(sp)
 	csrw 	sepc, t0
+	lw		t0, TF_SSCRATCH(sp)
+	csrw 	sscratch, t0
 	
 	lw      x31, TF_REG31(sp)
 	lw      x30, TF_REG30(sp)

@@ -23,6 +23,9 @@ static Pde *base_pgdir;
 
 static uint32_t asid_bitmap[NASID / 32] = {0}; // 64
 
+extern Pde kpgdir[];
+
+
 /* Overview:
  *  Allocate an unused ASID.
  *
@@ -185,9 +188,11 @@ void env_init(void) {
 
 	base_pgdir = (Pde *)page2kva(p);
 	map_segment(base_pgdir, 0, PADDR(pages), UPAGES, ROUND(npage * sizeof(struct Page), BY2PG),
-		    PTE_G);
+		    PTE_G | PTE_U | PTE_R);
 	map_segment(base_pgdir, 0, PADDR(envs), UENVS, ROUND(NENV * sizeof(struct Env), BY2PG),
-		    PTE_G);
+		    PTE_G | PTE_U | PTE_R);
+	memcpy(base_pgdir + PDX(PHY_MEM_BEGIN), kpgdir + PDX(PHY_MEM_BEGIN), 
+		   sizeof(Pde) * (PDX(PHY_MEM_END) - PDX(PHY_MEM_BEGIN)));
 }
 
 /* Overview:
@@ -213,6 +218,18 @@ static int env_setup_vm(struct Env *e) {
 	 */
 	memcpy(e->env_pgdir + PDX(UTOP), base_pgdir + PDX(UTOP),
 	       sizeof(Pde) * (PDX(UVPT) - PDX(UTOP)));
+	memcpy(e->env_pgdir + PDX(PHY_MEM_BEGIN), base_pgdir + PDX(PHY_MEM_BEGIN), 
+		   sizeof(Pde) * (PDX(PHY_MEM_END) - PDX(PHY_MEM_BEGIN)));
+	if (e->env_parent_id == 0) {
+		struct Page *ustack;
+		panic_on(page_alloc(&ustack));
+		ustack->pp_ref++;
+		page_insert(e->env_pgdir, e->env_asid, ustack, USTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U);
+	}
+	struct Page *uxstack;
+	panic_on(page_alloc(&uxstack));
+	uxstack->pp_ref++;
+	page_insert(e->env_pgdir, e->env_asid, uxstack, UXSTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U);
 	return 0;
 }
 
@@ -246,6 +263,8 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	}
 	/* Step 2: Call a 'env_setup_vm' to initialize the user address space for this new Env. */
 	/* Exercise 3.4: Your code here. (2/4) */
+	e->env_parent_id = parent_id;
+	try(asid_alloc(&e->env_asid));
 	try(env_setup_vm(e));
 	/* Step 3: Initialize these fields for the new Env with appropriate values:
 	 *   'env_user_tlb_mod_entry' (lab4), 'env_runs' (lab6), 'env_id' (lab3), 'env_asid' (lab3),
@@ -258,13 +277,11 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	e->env_runs = 0;	       // for lab6
 	/* Exercise 3.4: Your code here. (3/4) */
 	e->env_id = mkenvid(e);
-	try(asid_alloc(&e->env_asid));
-	e->env_parent_id = parent_id;
 	/* Step 4: Initialize the sp and 'cp0_status' in 'e->env_tf'. */
 	// Timer interrupt (STATUS_IM4) will be enabled.
-	e->env_tf.sstatus = SSTATUS_SIE;
+	e->env_tf.sstatus = 0x80046122UL;
 	// Keep space for 'argc' and 'argv'.
-	e->env_tf.regs[29] = USTACKTOP - sizeof(int) - sizeof(char **);
+	e->env_tf.sscratch = USTACKTOP - sizeof(int) - sizeof(char **);
 
 	/* Step 5: Remove the new Env from env_free_list. */
 	/* Exercise 3.4: Your code here. (4/4) */
@@ -302,6 +319,7 @@ static int load_icode_mapper(void *data, u_long va, size_t offset, u_int perm, c
 	}
 
 	/* Step 3: Insert 'p' into 'env->env_pgdir' at 'va' with 'perm'. */
+	// printk("mapped %08X to %08X\n", va, page2kva(p));
 	return page_insert(env->env_pgdir, env->env_asid, p, va, perm);
 }
 
@@ -478,7 +496,9 @@ void env_run(struct Env *e) {
 	/* Step 3: Change 'cur_pgdir' to 'curenv->env_pgdir', switching to its address space. */
 	/* Exercise 3.8: Your code here. (1/2) */
 	cur_pgdir = curenv->env_pgdir;
-	// pgdir_refresh();
+	// printk("Changing Cur_pgdir to 0x%08X\n", cur_pgdir);
+	pgdir_refresh();
+	env_pop_tf(&curenv->env_tf, curenv->env_asid);
 }
 
 void env_check() {

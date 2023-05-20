@@ -5,7 +5,6 @@
 #include <kclock.h>
 #include <trap.h>
 
-
 void riscv_init() {
 	printk("\nStarting...\n");
 	// lab2:
@@ -16,16 +15,16 @@ void riscv_init() {
 	// page_check();
 	riscv_mmu_enable();
 	// riscv_mmu_test();
-
 	// lab3:
 	env_init();
-	ENV_CREATE_PRIORITY(user_bare_loop, 1);
-	ENV_CREATE_PRIORITY(user_bare_loop, 2);
+	trap_begin();
+	// ENV_CREATE_PRIORITY(user_bare_loop, 1);
+	// ENV_CREATE_PRIORITY(user_bare_loop, 2);
 
 	// lab4:
 	// ENV_CREATE(user_tltest);
 	// ENV_CREATE(user_fktest);
-	// ENV_CREATE(user_pingpong);
+	ENV_CREATE(user_pingpong);
 
 	// lab6:
 	// ENV_CREATE(user_icode);  // This must be the first env!
@@ -35,13 +34,11 @@ void riscv_init() {
 	// ENV_CREATE(fs_serv);  // This must be the second env!
 	// ENV_CREATE(user_devtst);
 
-	// lab3:
-	// kclock_init();
-	// enable_irq();
-	// printLogo();
 	printLogo();
-	trap_begin();
+	clock_init();
 
+
+	while (1);
 }
 
 void printLogo() {

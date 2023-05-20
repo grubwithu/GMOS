@@ -22,6 +22,7 @@ enum {
 	SYS_cgetc,
 	SYS_write_dev,
 	SYS_read_dev,
+	SYS_get_page_table_entry,
 	MAX_SYSNO,
 };
 

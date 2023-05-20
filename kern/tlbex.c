@@ -28,24 +28,6 @@ static void passive_alloc(u_int va, Pde *pgdir, u_int asid) {
 	panic_on(page_insert(pgdir, asid, p, PTE_ADDR(va), PTE_D));
 }
 
-/* Overview:
- *  Refill TLB.
- */
-Pte _do_tlb_refill(u_long va, u_int asid) {
-	Pte *pte;
-	/* Hints:
-	 *  Invoke 'page_lookup' repeatedly in a loop to find the page table entry 'pte' associated
-	 *  with the virtual address 'va' in the current address space 'cur_pgdir'.
-	 *
-	 *  **While** 'page_lookup' returns 'NULL', indicating that the 'pte' could not be found,
-	 *  allocate a new page using 'passive_alloc' until 'page_lookup' succeeds.
-	 */
-
-	/* Exercise 2.9: Your code here. */
-
-	return *pte;
-}
-
 #if !defined(LAB) || LAB >= 4
 /* Overview:
  *   This is the TLB Mod exception handler in kernel.
@@ -61,18 +43,19 @@ Pte _do_tlb_refill(u_long va, u_int asid) {
 void do_tlb_mod(struct Trapframe *tf) {
 	struct Trapframe tmp_tf = *tf;
 
-	if (tf->regs[29] < USTACKTOP || tf->regs[29] >= UXSTACKTOP) {
-		tf->regs[29] = UXSTACKTOP;
-	}
-	tf->regs[29] -= sizeof(struct Trapframe);
-	*(struct Trapframe *)tf->regs[29] = tmp_tf;
+	if (tf->regs[2] < USTACKTOP || tf->regs[2] >= UXSTACKTOP) {
+		tf->regs[2] = UXSTACKTOP;
 
+	}
+	tf->regs[2] -= sizeof(struct Trapframe);
+	*(struct Trapframe *)tf->regs[2] = tmp_tf;
 	if (curenv->env_user_tlb_mod_entry) {
-		tf->regs[4] = tf->regs[29];
-		tf->regs[29] -= sizeof(tf->regs[4]);
+		tf->regs[10] = tf->regs[2];
+		tf->regs[2] -= sizeof(tf->regs[10]);
+		tf->sscratch = tf->regs[2];
 		// Hint: Set 'cp0_epc' in the context 'tf' to 'curenv->env_user_tlb_mod_entry'.
 		/* Exercise 4.11: Your code here. */
-
+		tf->sepc = curenv->env_user_tlb_mod_entry;
 	} else {
 		panic("TLB Mod but no user handler registered");
 	}

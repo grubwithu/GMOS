@@ -1,7 +1,7 @@
 #include <asm/asm.h>
 
 LEAF(tlb_out)
-	sfence.vma
+	sfence.vma a1, a0
 	jr       ra
 END(tlb_out)
 

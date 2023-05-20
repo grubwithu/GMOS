@@ -24,6 +24,7 @@ struct Trapframe {
 
 void print_tf(struct Trapframe *tf);
 void trap_begin();
+void do_syscall(struct Trapframe *tf);
 
 #endif /* !__ASSEMBLER__ */
 

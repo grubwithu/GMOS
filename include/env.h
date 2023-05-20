@@ -32,6 +32,8 @@ struct Env {
 	u_int env_ipc_dstva;   // va at which to map received page
 	u_int env_ipc_perm;    // perm of page mapping received
 
+	u_int env_user_tlb_mod_entry;
+
 	// Lab 6 scheduler counts
 	u_int env_runs; // number of times been env_run'ed
 };
@@ -48,7 +50,7 @@ struct Env *env_create(const void *binary, size_t size, int priority);
 void env_destroy(struct Env *e);
 
 int envid2env(u_int envid, struct Env **penv, int checkperm);
-void env_run(struct Env *e);
+void env_run(struct Env *e) __attribute__((noreturn));
 void enable_irq(void);
 
 void env_check(void);

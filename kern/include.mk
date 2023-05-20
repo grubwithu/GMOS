@@ -7,7 +7,7 @@ ifeq ($(call lab-ge,2), true)
 endif
 
 ifeq ($(call lab-ge,3), true)
-	targets     += env.o sched.o genex.o traps.o kclock.o
+	targets     += env.o traps.o sched.o traps.o kclock.o exec.o
 endif
 
 ifeq ($(call lab-ge,4), true)
