@@ -78,3 +78,7 @@ int syscall_read_dev(void *va, u_int dev, u_int len) {
 int syscall_get_page_table_entry(u_int va, u_int *pte) {
 	return msyscall(SYS_get_page_table_entry, va, pte);
 }
+
+int syscall_get_page_directory_entry(u_int va) {
+	return msyscall(SYS_get_page_directory_entry, va);
+}

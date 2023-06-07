@@ -182,17 +182,12 @@ void env_init(void) {
 	 * Here we first map them into the *template* page directory 'base_pgdir'.
 	 * Later in 'env_setup_vm', we will copy them into each 'env_pgdir'.
 	 */
-	struct Page *p;
-	panic_on(page_alloc(&p));
-	p->pp_ref++;
 
-	base_pgdir = (Pde *)page2kva(p);
+	base_pgdir = kpgdir;
 	map_segment(base_pgdir, 0, PADDR(pages), UPAGES, ROUND(npage * sizeof(struct Page), BY2PG),
 		    PTE_G | PTE_U | PTE_R);
 	map_segment(base_pgdir, 0, PADDR(envs), UENVS, ROUND(NENV * sizeof(struct Env), BY2PG),
 		    PTE_G | PTE_U | PTE_R);
-	memcpy(base_pgdir + PDX(PHY_MEM_BEGIN), kpgdir + PDX(PHY_MEM_BEGIN), 
-		   sizeof(Pde) * (PDX(PHY_MEM_END) - PDX(PHY_MEM_BEGIN)));
 }
 
 /* Overview:
@@ -220,6 +215,9 @@ static int env_setup_vm(struct Env *e) {
 	       sizeof(Pde) * (PDX(UVPT) - PDX(UTOP)));
 	memcpy(e->env_pgdir + PDX(PHY_MEM_BEGIN), base_pgdir + PDX(PHY_MEM_BEGIN), 
 		   sizeof(Pde) * (PDX(PHY_MEM_END) - PDX(PHY_MEM_BEGIN)));
+	for (u_int i = PHY_VIRIO_BEGIN; i < PHY_VIRIO_END; i += BY2PG) {
+		*(e->env_pgdir + PDX(i)) = *(base_pgdir + PDX(i));
+	}
 	if (e->env_parent_id == 0) {
 		struct Page *ustack;
 		panic_on(page_alloc(&ustack));

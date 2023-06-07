@@ -89,10 +89,14 @@ clean:
 # 	gxemul $(gxemul_flags) $(gxemul_files)
 
 run: 
-	qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic
+# qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic
+	qemu-system-riscv32 -kernel target/mos -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=target/fs.img,if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
+
 
 rdbg:
-	qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic -no-reboot -s -S
+# qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic -no-reboot -s -S
+	qemu-system-riscv32 -kernel target/mos -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=target/fs.img,if=none,format=raw,id=hd -device virtio-blk-device,drive=hd -no-reboot -s -S
+
 
 
 objdump:

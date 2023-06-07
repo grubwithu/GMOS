@@ -85,5 +85,6 @@ void page_check(void);
 
 void riscv_mmu_test();
 void riscv_mmu_enable(void);
+void va_walk(Pde* pgdir, u_int va);
 
 #endif /* _PMAP_H_ */

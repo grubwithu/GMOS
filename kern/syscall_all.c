@@ -468,7 +468,13 @@ int sys_cgetc(void) {
  */
 int sys_write_dev(u_int va, u_int pa, u_int len) {
 	/* Exercise 5.1: Your code here. (1/2) */
-
+	if (is_illegal_va_range(va, len)) {
+		return -E_INVAL;
+	}
+	if (!(pa >= PHY_VIRIO_BEGIN && pa + len < PHY_VIRIO_END)) {
+		return -E_INVAL;
+	}
+	memcpy(pa, va, len);
 	return 0;
 }
 
@@ -485,18 +491,29 @@ int sys_write_dev(u_int va, u_int pa, u_int len) {
  */
 int sys_read_dev(u_int va, u_int pa, u_int len) {
 	/* Exercise 5.1: Your code here. (2/2) */
-
+	if (is_illegal_va_range(va, len)) {
+		return -E_INVAL;
+	}
+	if (!(pa >= PHY_VIRIO_BEGIN && pa + len < PHY_VIRIO_END)) {
+		return -E_INVAL;
+	}
+	memcpy(va, pa, len);
 	return 0;
 }
 
 int sys_get_page_table_entry(u_int va, u_int* pte) {
 	Pte* _pte;
 	if (page_lookup(curenv->env_pgdir, va, &_pte) == NULL) {
+		*pte = 0;
 		return -E_INVAL;
 	} else {
 		*pte = *_pte;
 		return 0;
 	}
+}
+
+int sys_get_page_directory_entry(u_int va) {
+	return *(cur_pgdir + (PDX(va) << 2));
 }
 
 void *syscall_table[MAX_SYSNO] = {
@@ -519,6 +536,7 @@ void *syscall_table[MAX_SYSNO] = {
     [SYS_write_dev] = sys_write_dev,
     [SYS_read_dev] = sys_read_dev,
 	[SYS_get_page_table_entry] = sys_get_page_table_entry,
+	[SYS_get_page_directory_entry] = sys_get_page_directory_entry,
 };
 
 /* Overview:

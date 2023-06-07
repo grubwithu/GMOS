@@ -4,6 +4,7 @@
 #include <printk.h>
 #include <kclock.h>
 #include <trap.h>
+#include <disk.h>
 
 void riscv_init() {
 	printk("\nStarting...\n");
@@ -30,13 +31,11 @@ void riscv_init() {
 	// ENV_CREATE(user_icode);  // This must be the first env!
 
 	// lab5:
-	// ENV_CREATE(user_fstest);
-	// ENV_CREATE(fs_serv);  // This must be the second env!
+	ENV_CREATE(user_fstest);
+	ENV_CREATE(fs_serv);  // This must be the second env!
 	// ENV_CREATE(user_devtst);
-
 	printLogo();
 	clock_init();
-
 
 	while (1);
 }

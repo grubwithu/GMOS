@@ -514,22 +514,11 @@ void page_check(void) {
 	printk("page_check() succeeded!\n");
 }
 
-void riscv_mmu_enable(void) {
-	// 建立内核自己的页表，等值映射内存中的任意地址
-	for (u_int addr = PHY_MEM_BEGIN, i = 0; addr < PHY_MEM_END; addr+=BY2PG) {
-		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
-	}
-	
-	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
-	pgdir_refresh();
-	printk("Sv32 Virtual-Memory: MMU enabled.\n");
-}
-
-static void va_walk(u_int va) {
+void va_walk(Pde* pgdir, u_int va) {
 	printk("\n");
 	printk("VA\t= 0x%08X\n", va);
 	printk("pgdir\t= 0x%08X\n", cur_pgdir);
-	Pde* pde = cur_pgdir + PDX(va);
+	Pde* pde = pgdir + PDX(va);
 	printk("pde\t= 0x%08X\n", pde);
 	printk("*pde\t= 0x%08X\tpde[31:10] = 0x%X\tpde[9:0] = %010b\n", *pde, PTE_ADDR(*pde) >> 12, *pde & 0x3FF);
 	Pte* pte = ((Pte*)PTE_ADDR(*pde)) + PTX(va);
@@ -537,6 +526,29 @@ static void va_walk(u_int va) {
 	printk("*pte\t= 0x%08X\tpte[31:10] = 0x%X\tpde[9:0] = %010b\n", *pte, PTE_ADDR(*pte) >> 12, *pte & 0x3FF);
 	printk("PA\t= 0x%8X\n", PTE_ADDR(*pte) + (va & 0xFFF));
 	printk("\n");
+}
+
+void riscv_mmu_enable(void) {
+	// 建立内核自己的页表，等值映射内存中的任意地址
+	for (u_int addr = PHY_MEM_BEGIN; addr < PHY_MEM_END; addr+=BY2PG) {
+		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
+	}
+
+	// 建立 VIRIO 硬件的等值映射，由于这部分不是实际的物理地址，因此无法用 page_insert 进行映射。
+	for (u_int addr = PHY_VIRIO_BEGIN; addr < PHY_VIRIO_END; addr += BY2PG) {
+		Pde* pde = cur_pgdir + (PDX(PHY_VIRIO_BEGIN));
+		if (!(*pde & PTE_V)) {
+			struct Page* page;
+			panic_on(page_alloc(&page));
+			*pde = PTE_V | PTE_G | (page2kva(page) >> 2);
+		}
+		Pte* pte = ((*pde & ~0x3FF) << 2) + (PTX(addr) << 2);
+		*pte = (addr >> 2) | PTE_W | PTE_R | PTE_X | PTE_V | PTE_G;
+	}
+	
+	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
+	pgdir_refresh();
+	printk("Sv32 Virtual-Memory: MMU enabled.\n");
 }
 
 void pgdir_refresh(void) {
@@ -550,6 +562,5 @@ void pgdir_refresh(void) {
 }
 
 void riscv_mmu_test() {
-	va_walk(0x80200000);
-	va_walk(0x80246388);
+	va_walk(cur_pgdir, PHY_VIRIO_BEGIN);
 }

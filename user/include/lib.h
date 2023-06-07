@@ -66,6 +66,7 @@ int syscall_cgetc();
 int syscall_write_dev(void *src, u_int pa, u_int len);
 int syscall_read_dev(void *dst, u_int pa, u_int len);
 int syscall_get_page_table_entry(u_int va, u_int *pte);
+int syscall_get_page_directory_entry(u_int va);
 
 // ipc.c
 void ipc_send(u_int whom, u_int val, const void *srcva, u_int perm);

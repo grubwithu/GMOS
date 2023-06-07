@@ -38,12 +38,12 @@ int fd_alloc(struct Fd **fd) {
 	for (fdno = 0; fdno < MAXFD - 1; fdno++) {
 		va = INDEX2FD(fdno);
 
-		if ((vpd[va / PDMAP] & PTE_V) == 0) {
-			*fd = (struct Fd *)va;
-			return 0;
-		}
-
-		if ((vpt[va / BY2PG] & PTE_V) == 0) { // the fd is not used
+		// if ((vpd[va / PDMAP] & PTE_V) == 0) {
+		// 	*fd = (struct Fd *)va;
+		// 	return 0;
+		// }
+		u_int pte;
+		if (syscall_get_page_table_entry(va, &pte) != 0) { // the fd is not used
 			*fd = (struct Fd *)va;
 			return 0;
 		}
@@ -71,7 +71,8 @@ int fd_lookup(int fdnum, struct Fd **fd) {
 
 	va = INDEX2FD(fdnum);
 
-	if ((vpt[va / BY2PG] & PTE_V) != 0) { // the fd is used
+	u_int pte;
+	if (syscall_get_page_table_entry(va, &pte) != 0) { // the fd is used
 		*fd = (struct Fd *)va;
 		return 0;
 	}
@@ -127,14 +128,15 @@ int dup(int oldfdnum, int newfdnum) {
 	newfd = (struct Fd *)INDEX2FD(newfdnum);
 	ova = fd2data(oldfd);
 	nva = fd2data(newfd);
-	if ((r = syscall_mem_map(0, oldfd, 0, newfd, vpt[VPN(oldfd)] & (PTE_D | PTE_LIBRARY))) <
+	syscall_get_page_table_entry(oldfd, &pte);
+	if ((r = syscall_mem_map(0, oldfd, 0, newfd, pte & (PTE_D | PTE_LIBRARY))) <
 	    0) {
 		goto err;
 	}
 
-	if (vpd[PDX(ova)]) {
+	if (syscall_get_page_directory_entry(ova)) {
 		for (i = 0; i < PDMAP; i += BY2PG) {
-			pte = vpt[VPN(ova + i)];
+			syscall_get_page_table_entry(ova + i, &pte);
 
 			if (pte & PTE_V) {
 				// should be no error here -- pd is already allocated
@@ -173,20 +175,26 @@ int read(int fdnum, void *buf, u_int n) {
 	struct Dev *dev;
 	struct Fd *fd;
 	/* Exercise 5.10: Your code here. (1/4) */
-
+	if ((r = fd_lookup(fdnum, &fd)) < 0 || (r = dev_lookup(fd->fd_dev_id, &dev)) < 0) {
+		return r;
+	}
 	// Step 2: Check the open mode in 'fd'.
 	// Return -E_INVAL if the file is opened for writing only (O_WRONLY).
 	/* Exercise 5.10: Your code here. (2/4) */
-
+	if ((fd->fd_omode & O_ACCMODE) == O_WRONLY) {
+		return -E_INVAL;
+	}
 	// Step 3: Read from 'dev' into 'buf' at the seek position (offset in 'fd').
 	/* Exercise 5.10: Your code here. (3/4) */
-
+	r = dev->dev_read(fd, buf, n, fd->fd_offset);
 	// Step 4: Update the offset in 'fd' if the read is successful.
 	/* Hint: DO NOT add a null terminator to the end of the buffer!
 	 *  A character buffer is not a C string. Only the memory within [buf, buf+n) is safe to
 	 *  use. */
 	/* Exercise 5.10: Your code here. (4/4) */
-
+	if (r > 0) {
+		fd->fd_offset += r;
+	}
 	return r;
 }
 

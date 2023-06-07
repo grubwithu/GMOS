@@ -57,7 +57,7 @@ void do_tlb_mod(struct Trapframe *tf) {
 		/* Exercise 4.11: Your code here. */
 		tf->sepc = curenv->env_user_tlb_mod_entry;
 	} else {
-		panic("TLB Mod but no user handler registered");
+		panic("TLB Mod but no user handler registered, with addr: %08X", tf->stval);
 	}
 }
 #endif
