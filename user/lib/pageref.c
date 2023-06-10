@@ -14,6 +14,6 @@ int pageref(void *v) {
 	if (syscall_get_page_table_entry(v, &pte) == -E_INVAL) {
 		return 0;
 	}
-
-	return pages[PPN(pte)].pp_ref;
+	u_int phy_addr = ((pte << 2) & ~0x80000000UL) >> 12;
+	return pages[phy_addr].pp_ref;
 }

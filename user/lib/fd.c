@@ -43,7 +43,7 @@ int fd_alloc(struct Fd **fd) {
 		// 	return 0;
 		// }
 		u_int pte;
-		if (syscall_get_page_table_entry(va, &pte) != 0) { // the fd is not used
+		if (syscall_get_page_table_entry(va, &pte) == -E_INVAL) { // the fd is not used
 			*fd = (struct Fd *)va;
 			return 0;
 		}
@@ -72,7 +72,7 @@ int fd_lookup(int fdnum, struct Fd **fd) {
 	va = INDEX2FD(fdnum);
 
 	u_int pte;
-	if (syscall_get_page_table_entry(va, &pte) != 0) { // the fd is used
+	if (syscall_get_page_table_entry(va, &pte) == 0) { // the fd is used
 		*fd = (struct Fd *)va;
 		return 0;
 	}

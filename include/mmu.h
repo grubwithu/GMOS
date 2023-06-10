@@ -49,17 +49,18 @@
 // Shared memmory. Reserved for software, used by fork.
 #define PTE_LIBRARY (0x01UL << 9)
 
-// Memory segments (32-bit kernel mode addresses)
+
 #define PHY_MEM_BEGIN 0x80000000UL
 #define PHY_MEM_KERNEL_BEGIN 0x80200000UL
 #define PHY_MEM_KERNEL_END 0x80600000UL
 #define PHY_MEM_END 0x84000000UL
-#define PHY_VIRIO_BEGIN 0x10001000UL
-#define PHY_VIRIO_END 0x10009000UL
 
-/*
- * Part 2.  Our conventions.
- */
+// device
+#define PHY_VIRIO_BEGIN 0x10001000UL
+#define VIR_VIRIO_BEGIN 0xA0001000UL
+#define PHY_VIRIO_END 0x10009000UL
+#define VIR_VIRIO_END 0xA0009000UL
+
 
 /*
  o     4G ----------->  +----------------------------+------------0x100000000

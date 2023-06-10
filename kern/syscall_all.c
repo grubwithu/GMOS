@@ -471,7 +471,7 @@ int sys_write_dev(u_int va, u_int pa, u_int len) {
 	if (is_illegal_va_range(va, len)) {
 		return -E_INVAL;
 	}
-	if (!(pa >= PHY_VIRIO_BEGIN && pa + len < PHY_VIRIO_END)) {
+	if (!(pa >= VIR_VIRIO_BEGIN && pa + len < VIR_VIRIO_END)) {
 		return -E_INVAL;
 	}
 	memcpy(pa, va, len);
@@ -494,7 +494,7 @@ int sys_read_dev(u_int va, u_int pa, u_int len) {
 	if (is_illegal_va_range(va, len)) {
 		return -E_INVAL;
 	}
-	if (!(pa >= PHY_VIRIO_BEGIN && pa + len < PHY_VIRIO_END)) {
+	if (!(pa >= VIR_VIRIO_BEGIN && pa + len < VIR_VIRIO_END)) {
 		return -E_INVAL;
 	}
 	memcpy(va, pa, len);
@@ -503,17 +503,22 @@ int sys_read_dev(u_int va, u_int pa, u_int len) {
 
 int sys_get_page_table_entry(u_int va, u_int* pte) {
 	Pte* _pte;
-	if (page_lookup(curenv->env_pgdir, va, &_pte) == NULL) {
-		*pte = 0;
-		return -E_INVAL;
+	Pde* _pde = ((void*)cur_pgdir) + (PDX(va) << 2);
+	if ((*_pde) & PTE_V) {
+		_pte = (void*)(((*_pde) << 2) & ~0xFFF) + (PTX(va) << 2);
+		if ((*_pte) & PTE_V) {
+			*pte = *_pte;
+			return 0;
+		} else {
+			return -E_INVAL;
+		}
 	} else {
-		*pte = *_pte;
-		return 0;
+		return -E_INVAL;
 	}
 }
 
 int sys_get_page_directory_entry(u_int va) {
-	return *(cur_pgdir + (PDX(va) << 2));
+	return *(u_int*)(((void*)cur_pgdir) + (PDX(va) << 2));
 }
 
 void *syscall_table[MAX_SYSNO] = {

@@ -22,7 +22,7 @@ u_char fsipcbuf[BY2PG] __attribute__((aligned(BY2PG)));
 static int fsipc(u_int type, void *fsreq, void *dstva, u_int *perm) {
 	u_int whom;
 	// Our file system server must be the 2nd env.
-	ipc_send(envs[1].env_id, type, fsreq, PTE_D);
+	ipc_send(envs[1].env_id, type, fsreq, PTE_D | PTE_V | PTE_U | PTE_R | PTE_W);
 	return ipc_recv(&whom, dstva, perm);
 }
 
@@ -70,7 +70,7 @@ int fsipc_map(u_int fileid, u_int offset, void *dstva) {
 		return r;
 	}
 
-	if ((perm & ~(PTE_D | PTE_LIBRARY)) != (PTE_V)) {
+	if ((perm & ~(PTE_D | PTE_LIBRARY)) & PTE_V == 0) {
 		user_panic("fsipc_map: unexpected permissions %08x for dstva %08x", perm, dstva);
 	}
 
@@ -115,16 +115,19 @@ int fsipc_remove(const char *path) {
 	// Step 1: Check the length of 'path' using 'strlen'.
 	// If the length of path is 0 or larger than 'MAXPATHLEN', return -E_BAD_PATH.
 	/* Exercise 5.12: Your code here. (1/3) */
-
+	int path_len = strlen(path);
+	if (path_len > MAXPATHLEN || path_len == 0) {
+		return -E_BAD_PATH;
+	}
 	// Step 2: Use 'fsipcbuf' as a 'struct Fsreq_remove'.
 	struct Fsreq_remove *req = (struct Fsreq_remove *)fsipcbuf;
 
 	// Step 3: Copy 'path' into the path in 'req' using 'strcpy'.
 	/* Exercise 5.12: Your code here. (2/3) */
-
+	strcpy(req->req_path, path);
 	// Step 4: Send request to the server using 'fsipc'.
 	/* Exercise 5.12: Your code here. (3/3) */
-
+	fsipc(FSREQ_REMOVE, req, 0, 0);
 }
 
 // Overview:

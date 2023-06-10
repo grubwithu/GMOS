@@ -517,14 +517,14 @@ void page_check(void) {
 void va_walk(Pde* pgdir, u_int va) {
 	printk("\n");
 	printk("VA\t= 0x%08X\n", va);
-	printk("pgdir\t= 0x%08X\n", cur_pgdir);
+	printk("pgdir\t= 0x%08X\n", pgdir);
 	Pde* pde = pgdir + PDX(va);
 	printk("pde\t= 0x%08X\n", pde);
 	printk("*pde\t= 0x%08X\tpde[31:10] = 0x%X\tpde[9:0] = %010b\n", *pde, PTE_ADDR(*pde) >> 12, *pde & 0x3FF);
 	Pte* pte = ((Pte*)PTE_ADDR(*pde)) + PTX(va);
 	printk("pte\t= 0x%08X\n", pte);
 	printk("*pte\t= 0x%08X\tpte[31:10] = 0x%X\tpde[9:0] = %010b\n", *pte, PTE_ADDR(*pte) >> 12, *pte & 0x3FF);
-	printk("PA\t= 0x%8X\n", PTE_ADDR(*pte) + (va & 0xFFF));
+	printk("PA\t= 0x%08X\n", PTE_ADDR(*pte) + (va & 0xFFF));
 	printk("\n");
 }
 
@@ -534,16 +534,19 @@ void riscv_mmu_enable(void) {
 		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
 	}
 
-	// 建立 VIRIO 硬件的等值映射，由于这部分不是实际的物理地址，因此无法用 page_insert 进行映射。
-	for (u_int addr = PHY_VIRIO_BEGIN; addr < PHY_VIRIO_END; addr += BY2PG) {
-		Pde* pde = cur_pgdir + (PDX(PHY_VIRIO_BEGIN));
+	// 建立 VIRIO 硬件的非等值映射，由于这部分不是实际的物理地址，因此无法用 page_insert 进行映射。
+	// 将虚拟地址 0xa0001000 ~ 0xa0008000 映射到 0x10001000 ~ 0x10008000
+	// todo
+	for (u_int addr = VIR_VIRIO_BEGIN; addr < VIR_VIRIO_END; addr += BY2PG) {
+		Pde* pde = cur_pgdir + (PDX(VIR_VIRIO_BEGIN));
 		if (!(*pde & PTE_V)) {
 			struct Page* page;
 			panic_on(page_alloc(&page));
 			*pde = PTE_V | PTE_G | (page2kva(page) >> 2);
 		}
 		Pte* pte = ((*pde & ~0x3FF) << 2) + (PTX(addr) << 2);
-		*pte = (addr >> 2) | PTE_W | PTE_R | PTE_X | PTE_V | PTE_G;
+		u_int phy_addr = (addr & ~0xA0000000) | 0x10000000;
+		*pte = (phy_addr >> 2) | PTE_W | PTE_R | PTE_X | PTE_V | PTE_G;
 	}
 	
 	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));

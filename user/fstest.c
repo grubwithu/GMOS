@@ -8,7 +8,6 @@ int main() {
 	int fdnum;
 	char buf[512];
 	int n;
-
 	if ((r = open("/newmotd", O_RDWR)) < 0) {
 		user_panic("open /newmotd: %d", r);
 	}
@@ -16,7 +15,7 @@ int main() {
 	debugf("open is good\n");
 
 	if ((n = read(fdnum, buf, 511)) < 0) {
-		user_panic("read /newmotd: %d", r);
+		user_panic("read /newmotd: %d", n);
 	}
 	if (strcmp(buf, diff_msg) != 0) {
 		user_panic("read returned wrong data");

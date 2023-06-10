@@ -8,7 +8,7 @@
 
 #include "serv.h"
 
-#define R(r) ((volatile u_int)(0x10008000UL + r))
+#define R(r) ((volatile u_int)(0xA0008000UL + r))
 
 static struct disk {
     // a set (not a ring) of DMA descriptors, with which the
@@ -247,7 +247,7 @@ void ide_write(u_int diskno, u_int secno, void* src, u_int nsecs) {
 
     for (u_int i = begin; i < end; i += BY2SECT) {
         // first table: block request
-        disk.blkreq.type = VIRTIO_BLK_T_IN;
+        disk.blkreq.type = VIRTIO_BLK_T_OUT;
         disk.blkreq.sector = i / BY2SECT;
         disk.blkreq.reserved = 0;
         disk.desc[0].addr_lo = get_pa(&disk.blkreq);

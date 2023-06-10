@@ -42,7 +42,7 @@ int va_is_dirty(void *va) {
 	if (syscall_get_page_table_entry(va, &pte) == -E_INVAL) {
 		user_panic("bad va");
 	}
-	return pte & PTE_DIRTY;
+	return pte & PTE_D;
 }
 
 // Overview:
@@ -65,7 +65,7 @@ int dirty_block(u_int blockno) {
 		return 0;
 	}
 
-	return syscall_mem_map(0, va, 0, va, PTE_D | PTE_DIRTY);
+	return syscall_mem_map(0, va, 0, va, PTE_W | PTE_R | PTE_U | PTE_D);
 }
 
 // Overview:

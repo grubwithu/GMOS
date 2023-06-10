@@ -185,9 +185,9 @@ void env_init(void) {
 
 	base_pgdir = kpgdir;
 	map_segment(base_pgdir, 0, PADDR(pages), UPAGES, ROUND(npage * sizeof(struct Page), BY2PG),
-		    PTE_G | PTE_U | PTE_R);
+		    PTE_G | PTE_U | PTE_R | PTE_W | PTE_A);
 	map_segment(base_pgdir, 0, PADDR(envs), UENVS, ROUND(NENV * sizeof(struct Env), BY2PG),
-		    PTE_G | PTE_U | PTE_R);
+		    PTE_G | PTE_U | PTE_R | PTE_W | PTE_A);
 }
 
 /* Overview:
@@ -215,7 +215,7 @@ static int env_setup_vm(struct Env *e) {
 	       sizeof(Pde) * (PDX(UVPT) - PDX(UTOP)));
 	memcpy(e->env_pgdir + PDX(PHY_MEM_BEGIN), base_pgdir + PDX(PHY_MEM_BEGIN), 
 		   sizeof(Pde) * (PDX(PHY_MEM_END) - PDX(PHY_MEM_BEGIN)));
-	for (u_int i = PHY_VIRIO_BEGIN; i < PHY_VIRIO_END; i += BY2PG) {
+	for (u_int i = VIR_VIRIO_BEGIN; i < VIR_VIRIO_END; i += BY2PG) {
 		*(e->env_pgdir + PDX(i)) = *(base_pgdir + PDX(i));
 	}
 	if (e->env_parent_id == 0) {
