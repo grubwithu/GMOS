@@ -121,6 +121,7 @@ int fsipc_set_size(u_int, u_int);
 int fsipc_close(u_int);
 int fsipc_dirty(u_int, u_int);
 int fsipc_remove(const char *);
+int fsipc_rename(const char *oldpath, const char *newpath);
 int fsipc_sync(void);
 int fsipc_incref(u_int);
 
@@ -139,6 +140,7 @@ int stat(const char *path, struct Stat *);
 int open(const char *path, int mode);
 int read_map(int fd, u_int offset, void **blk);
 int remove(const char *path);
+int rename(const char *oldpath, const char *newpath);
 int ftruncate(int fd, u_int size);
 int sync(void);
 
@@ -159,5 +161,6 @@ int sync(void);
 #define O_TRUNC 0x0200 /* truncate to zero length */
 #define O_EXCL 0x0400  /* error if already exists */
 #define O_MKDIR 0x0800 /* create directory, not regular file */
+#define O_APPEND 0x1000 /* seek to end on open */
 
 #endif

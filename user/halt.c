@@ -1,5 +1,6 @@
 #include <lib.h>
 
-int main() {
+int main(void) {
+	sync();
 	user_halt("halt mos!");
 }

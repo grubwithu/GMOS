@@ -1,7 +1,5 @@
 #include <lib.h>
 
-static char mvbuf[4096];
-
 static const char *base_name(const char *p) {
 	const char *last = p;
 	while (*p) {
@@ -40,36 +38,9 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 
-	int sfd = open(argv[1], O_RDONLY);
-	if (sfd < 0) {
-		printf("mv: cannot open '%s': %d\n", argv[1], sfd);
-		return 1;
-	}
-	int dfd = open(dst_path, O_WRONLY | O_CREAT | O_TRUNC);
-	if (dfd < 0) {
-		printf("mv: cannot create '%s': %d\n", dst_path, dfd);
-		close(sfd);
-		return 1;
-	}
-
-	int n;
-	while ((n = read(sfd, mvbuf, sizeof(mvbuf))) > 0) {
-		if (write(dfd, mvbuf, n) != n) {
-			printf("mv: write error on '%s'\n", dst_path);
-			close(sfd);
-			close(dfd);
-			return 1;
-		}
-	}
-	close(sfd);
-	close(dfd);
-	if (n < 0) {
-		return 1;
-	}
-
-	int r = remove(argv[1]);
+	int r = rename(argv[1], dst_path);
 	if (r < 0) {
-		printf("mv: failed to remove '%s': %d\n", argv[1], r);
+		printf("mv: cannot move '%s' to '%s': %d\n", argv[1], dst_path, r);
 		return 1;
 	}
 	return 0;

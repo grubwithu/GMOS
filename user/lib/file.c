@@ -56,6 +56,9 @@ int open(const char *path, int mode) {
 
 	// Step 5: Return the number of file descriptor using 'fd2num'.
 	/* Exercise 5.9: Your code here. (5/5) */
+	if (mode & O_APPEND) {
+		fd->fd_offset = size;
+	}
 	return fd2num(fd);
 }
 
@@ -249,6 +252,13 @@ int remove(const char *path) {
 	char resolved[MAXPATHLEN];
 	try(resolve_path(path, resolved));
 	return fsipc_remove(resolved);
+}
+
+int rename(const char *oldpath, const char *newpath) {
+	char old_res[MAXPATHLEN], new_res[MAXPATHLEN];
+	try(resolve_path(oldpath, old_res));
+	try(resolve_path(newpath, new_res));
+	return fsipc_rename(old_res, new_res);
 }
 
 // Overview:
