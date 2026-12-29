@@ -7,7 +7,11 @@ SECTIONS {
     . = 0x80200000;
     .text : {
         *(.boot)
-        *(.text)
+        *(.text .text*)
+    }
+
+    .rodata : {
+        *(.rodata .rodata*)
     }
 
     .data : {

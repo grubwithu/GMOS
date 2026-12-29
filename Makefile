@@ -4,8 +4,18 @@ lab                     ?= $(shell cat .mos-this-lab 2>/dev/null || echo 6)
 
 target_dir              := target
 mos_elf                 := $(target_dir)/mos
+sbi_elf                 := $(target_dir)/sbi.elf
 user_disk               := $(target_dir)/fs.img
 link_script             := kernel.lds
+
+# Use QEMU's bundled RV32 OpenSBI if available, otherwise fall back to minimal in-tree SBI
+ifneq ($(wildcard /usr/share/qemu/opensbi-riscv32-generic-fw_dynamic.bin),)
+  qemu_bios_flags       :=
+  sbi_dep               :=
+else
+  qemu_bios_flags       := -bios $(sbi_elf)
+  sbi_dep               := $(sbi_elf)
+endif
 
 modules                 := lib init kern
 targets                 := $(mos_elf)
@@ -59,6 +69,10 @@ $(modules): tools
 $(mos_elf): $(modules) $(target_dir)
 	$(LD) $(LDFLAGS) -o $(mos_elf) -N -T $(link_script) $(objects)
 
+$(sbi_elf): sbi/sbi.S sbi/sbi.lds | $(target_dir)
+	$(CC) $(CFLAGS) -c sbi/sbi.S -o $(target_dir)/sbi.o
+	$(LD) $(LDFLAGS) -T sbi/sbi.lds $(target_dir)/sbi.o -o $(sbi_elf)
+
 fs-image: $(target_dir) user
 	$(MAKE) --directory=fs image fs-files="$(addprefix ../, $(fs-files))"
 
@@ -88,17 +102,14 @@ clean:
 # run:
 # 	gxemul $(gxemul_flags) $(gxemul_files)
 
-run: 
-# qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic
-	qemu-system-riscv32 -kernel target/mos -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=target/fs.img,if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
+qemu_common_flags       := -kernel $(mos_elf) -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=$(user_disk),if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
 
+run: $(sbi_dep)
+	qemu-system-riscv32 $(qemu_bios_flags) $(qemu_common_flags)
 
-rdbg:
-# qemu-system-riscv32 -kernel target/mos -machine virt -m 64M -nographic -no-reboot -s -S
-	qemu-system-riscv32 -kernel target/mos -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=target/fs.img,if=none,format=raw,id=hd -device virtio-blk-device,drive=hd -no-reboot -s -S
-
-
+rdbg: $(sbi_dep)
+	qemu-system-riscv32 $(qemu_bios_flags) $(qemu_common_flags) -no-reboot -s -S
 
 objdump:
 	@find * \( -name '*.b' -o -path $(mos_elf) \) -exec sh -c \
-	'$(CROSS_COMPILE)objdump {} -aldS > {}.objdump && echo {}.objdump' ';'
+	'$(OBJDUMP) {} -aldS > {}.objdump && echo {}.objdump' ';'
