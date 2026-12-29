@@ -13,6 +13,7 @@
 
 // libos
 void exit(void) __attribute__((noreturn));
+void exit_code(int code) __attribute__((noreturn));
 
 extern volatile struct Env *env;
 
@@ -68,6 +69,9 @@ int syscall_write_dev(void *src, u_int pa, u_int len);
 int syscall_read_dev(void *dst, u_int pa, u_int len);
 int syscall_get_page_table_entry(u_int va, u_int *pte);
 int syscall_get_page_directory_entry(u_int va);
+void syscall_env_exit(int code) __attribute__((noreturn));
+int syscall_get_exit_code(u_int envid, int *code);
+int syscall_chdir(const char *path);
 
 // ipc.c
 void ipc_send(u_int whom, u_int val, const void *srcva, u_int perm);
@@ -75,10 +79,29 @@ u_int ipc_recv(u_int *whom, void *dstva, u_int *perm);
 
 // wait.c
 void wait(u_int envid);
+int waitpid(u_int envid, int *status);
 
 // console.c
 int opencons(void);
 int iscons(int fdnum);
+void cons_set_raw(int raw);
+
+// malloc.c
+void *malloc(size_t size);
+void free(void *ptr);
+void *calloc(size_t nmemb, size_t size);
+void *realloc(void *ptr, size_t size);
+
+// path.c
+int resolve_path(const char *path, char *out);
+char *getcwd(char *buf, size_t size);
+int chdir(const char *path);
+
+// readline.c
+typedef int (*rl_complete_fn)(const char *buf, int pos, char matches[][128], int max_matches);
+int readline_edit(const char *prompt, char *buf, u_int max_len, rl_complete_fn completer);
+void readline_add_history(const char *line);
+void readline_print_history(void);
 
 // pipe.c
 int pipe(int pfd[2]);

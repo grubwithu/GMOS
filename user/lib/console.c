@@ -15,6 +15,12 @@ struct Dev devcons = {
     .dev_stat = cons_stat,
 };
 
+static int cons_raw_mode = 0;
+
+void cons_set_raw(int raw) {
+	cons_raw_mode = raw;
+}
+
 int iscons(int fdnum) {
 	int r;
 	struct Fd *fd;
@@ -51,10 +57,12 @@ int cons_read(struct Fd *fd, void *vbuf, u_int n, u_int offset) {
 		syscall_yield();
 	}
 
-	if (c != '\r') {
-		debugf("%c", c);
-	} else {
-		debugf("\n");
+	if (!cons_raw_mode) {
+		if (c != '\r') {
+			debugf("%c", c);
+		} else {
+			debugf("\n");
+		}
 	}
 	if (c < 0) {
 		return c;

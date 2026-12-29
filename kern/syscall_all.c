@@ -522,6 +522,49 @@ int sys_get_page_directory_entry(u_int va) {
 	return val;
 }
 
+void __attribute__((noreturn)) sys_env_exit(int code) {
+	curenv->env_exit_code = code;
+	printk("[%08x] destroying %08x\n", curenv->env_id, curenv->env_id);
+	env_destroy(curenv);
+	panic("sys_env_exit: unreachable");
+}
+
+int sys_get_exit_code(u_int envid, int *out_code) {
+	if (out_code != NULL && is_illegal_va_range((u_long)out_code, sizeof(int))) {
+		return -E_INVAL;
+	}
+	int code = 0;
+	int r = env_get_exit_code(envid, &code);
+	if (r < 0) {
+		return r;
+	}
+	if (out_code != NULL) {
+		*out_code = code;
+	}
+	return 0;
+}
+
+int sys_chdir(const char *path) {
+	if (path == NULL || is_illegal_va((u_long)path)) {
+		return -E_INVAL;
+	}
+	u_int len = 0;
+	while (len < sizeof(curenv->env_cwd)) {
+		if (is_illegal_va((u_long)(path + len))) {
+			return -E_INVAL;
+		}
+		if (path[len] == '\0') {
+			break;
+		}
+		len++;
+	}
+	if (len == 0 || len >= sizeof(curenv->env_cwd) || path[0] != '/') {
+		return -E_INVAL;
+	}
+	memcpy(curenv->env_cwd, path, len + 1);
+	return 0;
+}
+
 void *syscall_table[MAX_SYSNO] = {
     [SYS_putchar] = sys_putchar,
     [SYS_print_cons] = sys_print_cons,
@@ -543,6 +586,9 @@ void *syscall_table[MAX_SYSNO] = {
     [SYS_read_dev] = sys_read_dev,
 	[SYS_get_page_table_entry] = sys_get_page_table_entry,
 	[SYS_get_page_directory_entry] = sys_get_page_directory_entry,
+	[SYS_env_exit] = sys_env_exit,
+	[SYS_get_exit_code] = sys_get_exit_code,
+	[SYS_chdir] = sys_chdir,
 };
 
 /* Overview:

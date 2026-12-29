@@ -20,7 +20,7 @@
 typedef struct Super Super;
 typedef struct File File;
 
-#define NBLOCK 1024 // The number of blocks in the disk.
+#define NBLOCK 4096 // The number of blocks in the disk (16 MiB).
 uint32_t nbitblock; // the number of bitmap blocks.
 uint32_t nextbno;   // next availiable block.
 
@@ -156,7 +156,7 @@ void finish_fs(char *name) {
 
 	// Dump data in `disk` to target image file.
 	fd = open(name, O_RDWR | O_CREAT, 0666);
-	for (i = 0; i < 1024; ++i) {
+	for (i = 0; i < NBLOCK; ++i) {
 #ifdef CONFIG_REVERSE_ENDIAN
 		reverse_block(disk + i);
 #endif

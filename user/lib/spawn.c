@@ -110,17 +110,31 @@ static int spawn_mapper(void *data, u_long va, size_t offset, u_int perm, const 
 int spawn(char *prog, char **argv) {
 	// Step 1: Open the file 'prog' (the path of the program).
 	// Return the error if 'open' fails.
-	int fd;
+	int fd = -E_NOT_FOUND;
 	char namebuf[MAXPATHLEN];
+	int has_slash = (strchr(prog, '/') != NULL);
+
 	if ((fd = open(prog, O_RDONLY)) < 0) {
 		int len = strlen(prog);
-		if (len + 2 < MAXPATHLEN &&
-		    !(len >= 2 && prog[len - 2] == '.' && prog[len - 1] == 'b')) {
+		int ends_b = (len >= 2 && prog[len - 2] == '.' && prog[len - 1] == 'b');
+		if (!ends_b && len + 2 < MAXPATHLEN) {
 			strcpy(namebuf, prog);
 			namebuf[len] = '.';
 			namebuf[len + 1] = 'b';
 			namebuf[len + 2] = '\0';
 			fd = open(namebuf, O_RDONLY);
+		}
+		// If bare command name wasn't in CWD, search root '/' as default PATH
+		if (fd < 0 && !has_slash && len + 4 < MAXPATHLEN) {
+			namebuf[0] = '/';
+			strcpy(namebuf + 1, prog);
+			fd = open(namebuf, O_RDONLY);
+			if (fd < 0 && !ends_b) {
+				namebuf[1 + len] = '.';
+				namebuf[2 + len] = 'b';
+				namebuf[3 + len] = '\0';
+				fd = open(namebuf, O_RDONLY);
+			}
 		}
 		if (fd < 0) {
 			return fd;

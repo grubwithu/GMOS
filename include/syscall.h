@@ -24,6 +24,9 @@ enum {
 	SYS_read_dev,
 	SYS_get_page_table_entry,
 	SYS_get_page_directory_entry,
+	SYS_env_exit,
+	SYS_get_exit_code,
+	SYS_chdir,
 	MAX_SYSNO,
 };
 

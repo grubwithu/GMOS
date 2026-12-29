@@ -82,3 +82,16 @@ int syscall_get_page_table_entry(u_int va, u_int *pte) {
 int syscall_get_page_directory_entry(u_int va) {
 	return msyscall(SYS_get_page_directory_entry, va);
 }
+
+void syscall_env_exit(int code) {
+	msyscall(SYS_env_exit, code);
+	user_panic("SYS_env_exit returned");
+}
+
+int syscall_get_exit_code(u_int envid, int *code) {
+	return msyscall(SYS_get_exit_code, envid, code);
+}
+
+int syscall_chdir(const char *path) {
+	return msyscall(SYS_chdir, path);
+}
