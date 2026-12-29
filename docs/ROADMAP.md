@@ -13,7 +13,7 @@
 | **EL01** | 多核调度支持（SMP） | `feat/el-01` | [01-smp.md](01-smp.md) | [guide/el01-smp.md](guide/el01-smp.md) | ✅ 已完成 |
 | **EL02** | 更现代化的 Shell 与用户态基础设施 | `feat/el-02` | [02-shell.md](02-shell.md) | [guide/el02-shell.md](guide/el02-shell.md) | ✅ 已完成 |
 | **EL03** | 纯 C ext4 文件系统 | `feat/el-03` | [03-ext4.md](03-ext4.md) | [guide/el03-ext4.md](guide/el03-ext4.md) | ✅ 已完成 |
-| **EL04** | 极简教学级 RV32 `cc` 编译器 | `feat/el-04` | [04-cc.md](04-cc.md) | `guide/el04-cc.md` | `[ ] 待开始` |
+| **EL04** | 极简教学级 RV32 `cc` 编译器 | `feat/el-04` | [04-cc.md](04-cc.md) | [guide/el04-cc.md](guide/el04-cc.md) | ✅ 已完成 |
 | **EL05** | 微内核最小网络栈（VirtIO-Net + TCP/IP） | `feat/el-05` | [05-net.md](05-net.md) | `guide/el05-net.md` | `[ ] 待开始` |
 
 ---
