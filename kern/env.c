@@ -185,9 +185,9 @@ void env_init(void) {
 
 	base_pgdir = kpgdir;
 	map_segment(base_pgdir, 0, PADDR(pages), UPAGES, ROUND(npage * sizeof(struct Page), BY2PG),
-		    PTE_G | PTE_U | PTE_R | PTE_W | PTE_A);
+		    PTE_G | PTE_U | PTE_R | PTE_A);
 	map_segment(base_pgdir, 0, PADDR(envs), UENVS, ROUND(NENV * sizeof(struct Env), BY2PG),
-		    PTE_G | PTE_U | PTE_R | PTE_W | PTE_A);
+		    PTE_G | PTE_U | PTE_R | PTE_A);
 }
 
 /* Overview:
@@ -221,13 +221,11 @@ static int env_setup_vm(struct Env *e) {
 	if (e->env_parent_id == 0) {
 		struct Page *ustack;
 		panic_on(page_alloc(&ustack));
-		ustack->pp_ref++;
-		page_insert(e->env_pgdir, e->env_asid, ustack, USTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U);
+		panic_on(page_insert(e->env_pgdir, e->env_asid, ustack, USTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U));
 	}
 	struct Page *uxstack;
 	panic_on(page_alloc(&uxstack));
-	uxstack->pp_ref++;
-	page_insert(e->env_pgdir, e->env_asid, uxstack, UXSTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U);
+	panic_on(page_insert(e->env_pgdir, e->env_asid, uxstack, UXSTACKTOP - BY2PG, PTE_R | PTE_W | PTE_U));
 	return 0;
 }
 
@@ -273,6 +271,8 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	 *   Use 'mkenvid' to allocate a free envid.
 	 */
 	e->env_runs = 0;	       // for lab6
+	e->env_user_tlb_mod_entry = 0;
+	e->env_ipc_recving = 0;
 	/* Exercise 3.4: Your code here. (3/4) */
 	e->env_id = mkenvid(e);
 	/* Step 4: Initialize the sp and 'cp0_status' in 'e->env_tf'. */
@@ -280,6 +280,7 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	e->env_tf.sstatus = 0x80046122UL;
 	// Keep space for 'argc' and 'argv'.
 	e->env_tf.sscratch = USTACKTOP - sizeof(int) - sizeof(char **);
+	e->env_tf.regs[2] = e->env_tf.sscratch;
 
 	/* Step 5: Remove the new Env from env_free_list. */
 	/* Exercise 3.4: Your code here. (4/4) */
@@ -416,9 +417,11 @@ void env_free(struct Env *e) {
 	/* Hint: invalidate page directory in TLB */
 	tlb_invalidate(e->env_asid, UVPT + (PDX(UVPT) << PGSHIFT));
 	/* Hint: return the environment to the free list. */
+	if (e->env_status == ENV_RUNNABLE) {
+		TAILQ_REMOVE(&env_sched_list, (e), env_sched_link);
+	}
 	e->env_status = ENV_FREE;
 	LIST_INSERT_HEAD((&env_free_list), (e), env_link);
-	TAILQ_REMOVE(&env_sched_list, (e), env_sched_link);
 }
 
 /* Overview:

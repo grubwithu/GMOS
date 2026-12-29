@@ -41,7 +41,7 @@ static void __attribute__((noreturn)) cow_entry(struct Trapframe *tf) {
 
 	// Step 5: Map the page at 'UCOW' to 'va' with the new 'perm'.
 	/* Exercise 4.13: Your code here. (5/6) */
-	syscall_mem_map(0, (void*)UCOW, 0, (void*)va, perm);
+	syscall_mem_map(0, (void*)UCOW, 0, (void*)ROUNDDOWN(va, BY2PG), perm);
 
 	// Step 6: Unmap the page at 'UCOW'.
 	/* Exercise 4.13: Your code here. (6/6) */
@@ -134,15 +134,17 @@ int fork(void) {
 	/* Step 3: Map all mapped pages below 'USTACKTOP' into the child's address space. */
 	// Hint: You should use 'duppage'. 
 	/* Exercise 4.15: Your code here. (1/2) */
-	for (i = 0; i < USTACKTOP; i += BY2PG) {
-		// if ((*(vpd + PDX(i)) & PTE_V) && (*(vpt + (i >> PGSHIFT)) & PTE_V)) {
-		// 	duppage(child, VPN(i));
-		// }
+	for (i = 0; i < USTACKTOP; ) {
+		if (!(syscall_get_page_directory_entry(i) & PTE_V)) {
+			i = ROUNDDOWN(i, PDMAP) + PDMAP;
+			continue;
+		}
 		u_int pte;
 		int r = syscall_get_page_table_entry(i, &pte);
-		if (r != -E_INVAL) {
+		if (r == 0) {
 			duppage(child, i, pte);
 		}
+		i += BY2PG;
 	}
 	/* Step 4: Set up the child's tlb mod handler and set child's 'env_status' to
 	 * 'ENV_RUNNABLE'. */

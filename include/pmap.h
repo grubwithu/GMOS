@@ -76,6 +76,7 @@ int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm);
 struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte);
 void page_remove(Pde *pgdir, u_int asid, u_long va);
 void tlb_invalidate(u_int asid, u_long va);
+void passive_alloc(u_int va, Pde *pgdir, u_int asid);
 void do_tlb_mod(struct Trapframe *tf);
 
 extern struct Page *pages;

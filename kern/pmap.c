@@ -73,7 +73,7 @@ void *alloc(u_int n, u_int align, int clear) {
     You can get more details about `UPAGES` and `UENVS` in include/mmu.h. */
 void riscv_vm_init() {
 	cur_pgdir = kpgdir;
-	memset(&kpgdir, 0, sizeof(struct Page));
+	memset(kpgdir, 0, BY2PG);
 	pages = (struct Page *)alloc(npage * sizeof(struct Page), BY2PG, 1);
 	printk("Kern Page Directory: 0x%08X\n", cur_pgdir);
 	printk("Pages: from 0x%08X to 0x%08X\n", pages, freemem);
@@ -226,25 +226,24 @@ int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) 
 		if (pa2page(PTE_ADDR(*pte)) != pp) {
 			page_remove(pgdir, asid, va);
 		} else {
-			tlb_invalidate(asid, va);
 			*pte  = ((*pte) & ~0x3FFUL) | perm | PTE_A | PTE_V;
+			tlb_invalidate(asid, va);
 			return 0;
 		}
 	}
 
-	/* Step 2: Flush TLB with 'tlb_invalidate'. */
-	/* Exercise 2.7: Your code here. (1/3) */
-	tlb_invalidate(asid, va);
-	/* Step 3: Re-get or create the page table entry. */
+	/* Step 2: Re-get or create the page table entry. */
 	/* If failed to create, return the error. */
 	/* Exercise 2.7: Your code here. (2/3) */
 	int code = pgdir_walk(pgdir, va, 1, &pte);
 	if (code != 0) return code;
-	/* Step 4: Insert the page to the page table entry with 'perm | PTE_V' and increase its
+	/* Step 3: Insert the page to the page table entry with 'perm | PTE_V' and increase its
 	 * 'pp_ref'. */
 	/* Exercise 2.7: Your code here. (3/3) */
 	*pte = (page2kva(pp) >> 2) | perm | PTE_V;
 	pp->pp_ref++;
+	/* Step 4: Flush TLB with 'tlb_invalidate' AFTER updating the PTE. */
+	tlb_invalidate(asid, va);
 	return 0;
 }
 
@@ -531,7 +530,10 @@ void va_walk(Pde* pgdir, u_int va) {
 void riscv_mmu_enable(void) {
 	// 建立内核自己的页表，等值映射内存中的任意地址
 	for (u_int addr = PHY_MEM_BEGIN; addr < PHY_MEM_END; addr+=BY2PG) {
-		page_insert(cur_pgdir, 0, pa2page(addr), addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
+		struct Page *pp = pa2page(addr);
+		page_insert(cur_pgdir, 0, pp, addr, PTE_W | PTE_R | PTE_X | PTE_V | PTE_G);
+		// 内核永久等值映射不应占用可分配物理页的引用计数
+		pp->pp_ref--;
 	}
 
 	// 建立 VIRIO 硬件的非等值映射，由于这部分不是实际的物理地址，因此无法用 page_insert 进行映射。
@@ -542,6 +544,7 @@ void riscv_mmu_enable(void) {
 		if (!(*pde & PTE_V)) {
 			struct Page* page;
 			panic_on(page_alloc(&page));
+			page->pp_ref++;
 			*pde = PTE_V | PTE_G | (page2kva(page) >> 2);
 		}
 		Pte* pte = ((*pde & ~0x3FF) << 2) + (PTX(addr) << 2);

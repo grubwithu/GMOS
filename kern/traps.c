@@ -24,13 +24,29 @@ void handle_syscall(struct Trapframe *tf) {
     do_syscall(tf);
 }
 
-void handle_mem_cow(struct Trapframe *tf) {
+void handle_store_fault(struct Trapframe *tf) {
     if (tf->stval >= UTOP) {
-        panic("ERROR: Memory cannot be read or written.");
+        panic("ERROR: Memory cannot be read or written at 0x%08x (epc=0x%08x)", tf->stval, tf->sepc);
         halt();
-    } else {
-        do_tlb_mod(tf);
     }
+    Pte *pte = NULL;
+    if (page_lookup(curenv->env_pgdir, tf->stval, &pte) != NULL && (*pte & PTE_V)) {
+        do_tlb_mod(tf);
+    } else {
+        passive_alloc(tf->stval, curenv->env_pgdir, curenv->env_asid);
+    }
+}
+
+void handle_load_fault(struct Trapframe *tf) {
+    if (tf->stval >= UTOP) {
+        panic("ERROR: Illegal load page fault at 0x%08x (epc=0x%08x)", tf->stval, tf->sepc);
+        halt();
+    }
+    Pte *pte = NULL;
+    if (page_lookup(curenv->env_pgdir, tf->stval, &pte) != NULL && (*pte & PTE_V)) {
+        panic("ERROR: Permission fault on load at 0x%08x (pte=0x%08x, epc=0x%08x)", tf->stval, *pte, tf->sepc);
+    }
+    passive_alloc(tf->stval, curenv->env_pgdir, curenv->env_asid);
 }
 
 void handle_time_int(struct Trapframe *tf) {
@@ -63,8 +79,11 @@ void _exception_handlers(struct Trapframe *tf) {
         case 0x8: // Environment call from U-mode
             handle_syscall(tf);
             break;
+        case 0xd: // Load page fault
+            handle_load_fault(tf);
+            break;
         case 0xf: // Store/AMO page fault
-            handle_mem_cow(tf);
+            handle_store_fault(tf);
             break;
         default:
             handle_reserved(tf);

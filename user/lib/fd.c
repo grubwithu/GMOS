@@ -128,24 +128,28 @@ int dup(int oldfdnum, int newfdnum) {
 	newfd = (struct Fd *)INDEX2FD(newfdnum);
 	ova = fd2data(oldfd);
 	nva = fd2data(newfd);
-	syscall_get_page_table_entry(oldfd, &pte);
-	if ((r = syscall_mem_map(0, oldfd, 0, newfd, pte & (PTE_D | PTE_LIBRARY))) <
-	    0) {
-		goto err;
-	}
+	u_int perm_mask = PTE_R | PTE_W | PTE_X | PTE_U | PTE_D | PTE_COW | PTE_LIBRARY;
 
-	if (syscall_get_page_directory_entry(ova)) {
+	// Map data pages BEFORE mapping the fd page to avoid pipe_is_closed() race
+	// (Exercise 6.2: pageref(data) must never fall to <= pageref(fd) mid-dup).
+	if (syscall_get_page_directory_entry((u_int)ova) & PTE_V) {
 		for (i = 0; i < PDMAP; i += BY2PG) {
-			syscall_get_page_table_entry(ova + i, &pte);
-
-			if (pte & PTE_V) {
+			if (syscall_get_page_table_entry((u_int)(ova + i), &pte) == 0 && (pte & PTE_V)) {
 				// should be no error here -- pd is already allocated
 				if ((r = syscall_mem_map(0, (void *)(ova + i), 0, (void *)(nva + i),
-							 pte & (PTE_D | PTE_LIBRARY))) < 0) {
+							 pte & perm_mask)) < 0) {
 					goto err;
 				}
 			}
 		}
+	}
+
+	if (syscall_get_page_table_entry((u_int)oldfd, &pte) < 0) {
+		r = -E_INVAL;
+		goto err;
+	}
+	if ((r = syscall_mem_map(0, oldfd, 0, newfd, pte & perm_mask)) < 0) {
+		goto err;
 	}
 
 	return newfdnum;

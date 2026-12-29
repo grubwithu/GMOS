@@ -33,8 +33,8 @@ static struct disk {
     char free[NUM];     // is a descriptor free?
     uint16_t used_idx;  // we've looked this far in used[2..NUM].
 
-    char buffer[1024];
-    struct virtio_blk_req blkreq;
+    char buffer[BY2SECT] __attribute__((aligned(BY2SECT)));
+    struct virtio_blk_req blkreq __attribute__((aligned(16)));
     char status;
 
     u_int valid_tag;
@@ -138,7 +138,7 @@ void disk_init(void) {
     disk.avail = (void*)disk.desc + NUM * sizeof(struct virtq_desc);
     disk.used = (void*)disk.avail + sizeof(struct virtq_avail) +
                 (sizeof(struct virtq_avail)) % 4;
-    try(syscall_mem_alloc(0, disk.desc, PTE_U | PTE_R | PTE_W));
+    panic_on(syscall_mem_alloc(0, disk.desc, PTE_U | PTE_R | PTE_W));
     memset(disk.desc, 0, BY2PG);
 
     // set queue size.

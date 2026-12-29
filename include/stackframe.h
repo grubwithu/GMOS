@@ -55,6 +55,7 @@
 	sw		t0, TF_SCOUNTEREN(sp)
 
 	csrr	t0, sscratch
+	sw		t0, TF_REG2(sp)
 	sw		t0, TF_SSCRATCH(sp)
 
 	csrr	t0, sepc

@@ -1,31 +1,31 @@
 #include <env.h>
 #include <pmap.h>
 
-static void passive_alloc(u_int va, Pde *pgdir, u_int asid) {
+void passive_alloc(u_int va, Pde *pgdir, u_int asid) {
 	struct Page *p = NULL;
 
 	if (va < UTEMP) {
-		panic("address too low");
+		panic("address too low: 0x%08x", va);
 	}
 
-	if (va >= USTACKTOP && va < USTACKTOP + BY2PG) {
-		panic("invalid memory");
+	if (va >= USTACKTOP && va < UXSTACKTOP - BY2PG) {
+		panic("invalid memory: 0x%08x", va);
 	}
 
 	if (va >= UENVS && va < UPAGES) {
-		panic("envs zone");
+		panic("envs zone: 0x%08x", va);
 	}
 
 	if (va >= UPAGES && va < UVPT) {
-		panic("pages zone");
+		panic("pages zone: 0x%08x", va);
 	}
 
 	if (va >= ULIM) {
-		panic("kernel address");
+		panic("kernel address: 0x%08x", va);
 	}
 
 	panic_on(page_alloc(&p));
-	panic_on(page_insert(pgdir, asid, p, PTE_ADDR(va), PTE_D));
+	panic_on(page_insert(pgdir, asid, p, ROUNDDOWN(va, BY2PG), PTE_R | PTE_W | PTE_U | PTE_A | PTE_D));
 }
 
 #if !defined(LAB) || LAB >= 4
@@ -43,9 +43,8 @@ static void passive_alloc(u_int va, Pde *pgdir, u_int asid) {
 void do_tlb_mod(struct Trapframe *tf) {
 	struct Trapframe tmp_tf = *tf;
 
-	if (tf->regs[2] < USTACKTOP || tf->regs[2] >= UXSTACKTOP) {
+	if (tf->regs[2] < UXSTACKTOP - BY2PG || tf->regs[2] >= UXSTACKTOP) {
 		tf->regs[2] = UXSTACKTOP;
-
 	}
 	tf->regs[2] -= sizeof(struct Trapframe);
 	*(struct Trapframe *)tf->regs[2] = tmp_tf;

@@ -107,13 +107,13 @@ void disk_init(void) {
     // try(page_alloc(&page));
     // disk.used = page2kva(page);
     // memset(disk.used, 0, BY2PG);
-    try(page_alloc(&page));
+    panic_on(page_alloc(&page));
     disk.desc = page2kva(page);
     disk.avail = (void*)disk.desc + NUM * sizeof(struct virtq_desc); 
     disk.used = (void*)disk.avail + sizeof(struct virtq_avail) + (sizeof(struct virtq_avail)) % 4;
     memset(disk.desc, 0, BY2PG);
     
-    try(page_alloc(&page));
+    panic_on(page_alloc(&page));
     disk.buffer = page2kva(page);
 
     // set queue size.

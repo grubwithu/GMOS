@@ -61,6 +61,10 @@ u_int sys_getenvid(void) {
 void __attribute__((noreturn)) sys_yield(void) {
 	// Hint: Just use 'schedule' with 'yield' set.
 	/* Exercise 4.7: Your code here. */
+	if (curenv) {
+		curenv->env_tf = *_tf_temp;
+		curenv->env_tf.regs[10] = 0;
+	}
 	schedule(1);
 }
 
@@ -147,7 +151,7 @@ int sys_mem_alloc(u_int envid, u_int va, u_int perm) {
 	/* Step 2: Convert the envid to its corresponding 'struct Env *' using 'envid2env'. */
 	/* Hint: **Always** validate the permission in syscalls! */
 	/* Exercise 4.4: Your code here. (2/3) */
-	try(envid2env(envid, &env, perm));
+	try(envid2env(envid, &env, 1));
 	/* Step 3: Allocate a physical page using 'page_alloc'. */
 	/* Exercise 4.4: Your code here. (3/3) */
 	try(page_alloc(&pp));
@@ -321,9 +325,9 @@ int sys_set_trapframe(u_int envid, struct Trapframe *tf) {
 	try(envid2env(envid, &env, 1));
 	if (env == curenv) {
 		*_tf_temp = *tf;
-		// return `tf->regs[2]` instead of 0, because return value overrides regs[2] on
-		// current trapframe.
-		return tf->regs[2];
+		// return `tf->regs[10]` (a0) instead of 0, because return value overrides regs[10]
+		// on current trapframe.
+		return tf->regs[10];
 	} else {
 		env->env_tf = *tf;
 		return 0;
@@ -432,12 +436,9 @@ int sys_ipc_try_send(u_int envid, u_int value, u_int srcva, u_int perm) {
 	return 0;
 }
 
-// XXX: kernel does busy waiting here, blocking all envs
 int sys_cgetc(void) {
-	int ch;
-	while ((ch = scancharc()) == 0) {
-	}
-	return ch;
+	int ch = scancharc();
+	return ch < 0 ? 0 : ch;
 }
 
 /* Overview:

@@ -70,7 +70,7 @@ int fsipc_map(u_int fileid, u_int offset, void *dstva) {
 		return r;
 	}
 
-	if ((perm & ~(PTE_D | PTE_LIBRARY)) & PTE_V == 0) {
+	if ((perm & PTE_V) == 0) {
 		user_panic("fsipc_map: unexpected permissions %08x for dstva %08x", perm, dstva);
 	}
 
@@ -127,7 +127,7 @@ int fsipc_remove(const char *path) {
 	strcpy(req->req_path, path);
 	// Step 4: Send request to the server using 'fsipc'.
 	/* Exercise 5.12: Your code here. (3/3) */
-	fsipc(FSREQ_REMOVE, req, 0, 0);
+	return fsipc(FSREQ_REMOVE, req, 0, 0);
 }
 
 // Overview:

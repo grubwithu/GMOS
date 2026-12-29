@@ -94,12 +94,25 @@ void serve_open(u_int envid, struct Fsreq_open *rq) {
 	// Find a file id.
 	if ((r = open_alloc(&o)) < 0) {
 		ipc_send(envid, r, 0, 0);
+		return;
 	}
 
-	// Open the file.
+	// Open the file (create if O_CREAT is set).
 	if ((r = file_open(rq->req_path, &f)) < 0) {
-		ipc_send(envid, r, 0, 0);
-		return;
+		if ((rq->req_omode & O_CREAT) && r == -E_NOT_FOUND) {
+			if ((r = file_create(rq->req_path, &f)) < 0) {
+				ipc_send(envid, r, 0, 0);
+				return;
+			}
+			f->f_type = (rq->req_omode & O_MKDIR) ? FTYPE_DIR : FTYPE_REG;
+		} else {
+			ipc_send(envid, r, 0, 0);
+			return;
+		}
+	}
+
+	if (rq->req_omode & O_TRUNC) {
+		file_set_size(f, 0);
 	}
 
 	// Save the file pointer.

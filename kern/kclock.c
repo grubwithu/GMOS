@@ -11,16 +11,21 @@ void clock_init(void) {
 }
 
 u_int get_current_time(u_int* hi) {
-    u_int time;
-    asm("rdtime %0" : "=r"(time) :);
-    asm("rdtimeh %0" : "=r"(*hi) :);
-    return time;
+    u_int lo, hi1, hi2;
+    do {
+        asm volatile("rdtimeh %0" : "=r"(hi1));
+        asm volatile("rdtime %0" : "=r"(lo));
+        asm volatile("rdtimeh %0" : "=r"(hi2));
+    } while (hi1 != hi2);
+    *hi = hi1;
+    return lo;
 }
 
 void clock_set_next_event(void) {
     u_int current_time, current_timeh;
     current_time = get_current_time(&current_timeh);
+    uint64_t next = (((uint64_t)current_timeh << 32) | current_time) + CLOCK_TIME_INCREASE;
     // asm("csrrc x0, sstatus, %0" : :"r"(SSTATUS_SPIE));
-    SBI_TIMER(current_time + CLOCK_TIME_INCREASE);
+    SBI_TIMER((u_int)next, (u_int)(next >> 32));
     asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SIE));
 }
