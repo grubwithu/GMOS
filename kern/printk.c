@@ -1,6 +1,7 @@
 #include <console.h>
 #include <print.h>
 #include <printk.h>
+#include <spinlock.h>
 #include <trap.h>
 
 void outputk(void *data, const char *buf, size_t len) {
@@ -10,10 +11,17 @@ void outputk(void *data, const char *buf, size_t len) {
 }
 
 void printk(const char *fmt, ...) {
+	int need_lock = !spin_holding(&console_lock);
+	if (need_lock) {
+		spin_lock(&console_lock);
+	}
 	va_list ap;
 	va_start(ap, fmt);
 	vprintfmt(outputk, NULL, fmt, ap);
 	va_end(ap);
+	if (need_lock) {
+		spin_unlock(&console_lock);
+	}
 }
 
 void print_tf(struct Trapframe *tf) {

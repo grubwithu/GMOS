@@ -1,65 +1,118 @@
 /*
- * Minimal M-mode legacy SBI firmware for QEMU virt (RV32).
+ * Minimal multi-core M-mode SBI firmware for QEMU virt (RV32).
  * Used automatically when system QEMU lacks opensbi-riscv32-generic-fw_dynamic.bin.
- * Implements the 4 legacy SBI calls used by GMOS:
- *   0: SBI_SET_TIMER
- *   1: SBI_CONSOLE_PUTCHAR
- *   2: SBI_CONSOLE_GETCHAR
- *   8: SBI_SHUTDOWN
+ * Implements:
+ *   Legacy calls (a7):
+ *     0: SBI_SET_TIMER (per-hart CLINT mtimecmp)
+ *     1: SBI_CONSOLE_PUTCHAR
+ *     2: SBI_CONSOLE_GETCHAR
+ *     8: SBI_SHUTDOWN
+ *   HSM extension (a7 = 0x48534D, a6 = 0):
+ *     hart_start(hartid, start_addr, opaque)
  */
+
+#define SBI_MAX_HARTS 8
+#define SBI_EXT_HSM   0x48534D
 
 .section .text.init, "ax"
 .globl _sbi_start
 _sbi_start:
-    # Only hart 0 boots; park secondary harts
     csrr t0, mhartid
-    bnez t0, park
+    li t1, SBI_MAX_HARTS
+    bgeu t0, t1, park
 
-    # Set up M-mode trap stack in mscratch
-    la t0, _sbi_stack_top
-    csrw mscratch, t0
+    # Set up per-hart 4 KiB M-mode trap stack in mscratch:
+    # _sbi_stacks + (mhartid + 1) * 4096
+    addi t1, t0, 1
+    slli t1, t1, 12
+    la t2, _sbi_stacks
+    add t1, t2, t1
+    csrw mscratch, t1
 
     # Set M-mode trap vector
-    la t0, m_trap_vector
-    csrw mtvec, t0
+    la t1, m_trap_vector
+    csrw mtvec, t1
 
-    # Initialize CLINT mtimecmp (hart 0) to infinity
-    li t0, 0x02004000
+    # Initialize this hart's CLINT mtimecmp (0x02004000 + mhartid * 8) to infinity
+    slli t1, t0, 3
+    li t2, 0x02004000
+    add t2, t2, t1
     li t1, -1
-    sw t1, 0(t0)
-    sw t1, 4(t0)
+    sw t1, 0(t2)
+    sw t1, 4(t2)
 
     # Delegate exceptions to S-mode (all except S-mode ecall bit 9 & M-mode ecall bit 11)
-    li t0, 0xf5ff
-    csrw medeleg, t0
+    li t1, 0xf5ff
+    csrw medeleg, t1
 
     # Delegate S-mode interrupts (SSIP=1, STIP=5, SEIP=9)
-    li t0, 0x222
-    csrw mideleg, t0
+    li t1, 0x222
+    csrw mideleg, t1
 
     # Allow S-mode and U-mode to read cycle/time/instret
-    li t0, 0xffffffff
-    csrw mcounteren, t0
+    li t1, 0xffffffff
+    csrw mcounteren, t1
 
     # Configure PMP entry 0 (NAPOT) to allow S/U-mode full physical memory access
-    li t0, 0xffffffff
-    csrw pmpaddr0, t0
-    li t0, 0x1f
-    csrw pmpcfg0, t0
+    li t1, 0xffffffff
+    csrw pmpaddr0, t1
+    li t1, 0x1f
+    csrw pmpcfg0, t1
 
-    # Set MPP = S-mode (01 << 11)
-    li t0, (1 << 11)
-    csrw mstatus, t0
+    # Set MPP = S-mode (01 << 11), MIE = 0
+    li t1, (1 << 11)
+    csrw mstatus, t1
 
-    # Jump to kernel entry (check QEMU fw_dynamic_info in a2 if present, else 0x80200000)
-    li t0, 0x80200000
+    # Mark this hart as online/present
+    slli t1, t0, 2
+    la t2, sbi_hart_online
+    add t2, t2, t1
+    li t1, 1
+    sw t1, 0(t2)
+    fence rw, rw
+
+    # Hart 0 boots the kernel immediately; secondary harts wait for SBI HSM hart_start
+    bnez t0, secondary_wait
+
+    # Determine kernel entry (check QEMU fw_dynamic_info in a2 if present, else 0x80200000)
+    li t1, 0x80200000
     beqz a2, 1f
-    lw t1, 0(a2)
-    li t2, 0x4942534f
-    bne t1, t2, 1f
-    lw t0, 8(a2)
+    lw t2, 0(a2)
+    li t3, 0x4942534f
+    bne t2, t3, 1f
+    lw t1, 8(a2)
 1:
-    csrw mepc, t0
+    csrw mepc, t1
+    mv a0, t0          # a0 = hartid (0)
+    mret
+
+secondary_wait:
+    # Enable MSIE (bit 3) so wfi wakes immediately when Hart 0 writes CLINT MSIP
+    li t1, (1 << 3)
+    csrs mie, t1
+    slli t1, t0, 2
+    la t2, sbi_hart_start_addr
+    add t2, t2, t1
+2:
+    lw t3, 0(t2)
+    bnez t3, 3f
+    wfi
+    j 2b
+3:
+    # Clear pending MSIP for this hart and disable MSIE
+    li t4, 0x02000000
+    add t4, t4, t1
+    sw zero, 0(t4)
+    li t4, (1 << 3)
+    csrc mie, t4
+    fence rw, rw
+
+    # Jump to start_addr in S-mode with a0 = hartid, a1 = opaque
+    csrw mepc, t3
+    mv a0, t0
+    la t2, sbi_hart_opaque
+    add t2, t2, t1
+    lw a1, 0(t2)
     mret
 
 park:
@@ -69,13 +122,16 @@ park:
 .align 4
 m_trap_vector:
     csrrw sp, mscratch, sp
-    addi sp, sp, -32
+    addi sp, sp, -48
     sw t0, 0(sp)
     sw t1, 4(sp)
     sw t2, 8(sp)
-    sw a0, 12(sp)
-    sw a1, 16(sp)
-    sw a7, 20(sp)
+    sw t3, 12(sp)
+    sw a0, 16(sp)
+    sw a1, 20(sp)
+    sw a2, 24(sp)
+    sw a6, 28(sp)
+    sw a7, 32(sp)
 
     csrr t0, mcause
     # Machine timer interrupt (0x80000007)
@@ -109,14 +165,19 @@ handle_sbi_ecall:
     beq a7, t0, sbi_getchar
     li t0, 8
     beq a7, t0, do_shutdown
+    li t0, SBI_EXT_HSM
+    beq a7, t0, sbi_hsm
 
     li a0, -1
-    sw a0, 12(sp)
+    sw a0, 16(sp)
     j trap_exit
 
 sbi_set_timer:
-    # Write 64-bit stime_value (a0=lo, a1=hi) to CLINT mtimecmp (0x02004000)
+    # Write 64-bit stime_value (a0=lo, a1=hi) to this hart's CLINT mtimecmp
+    csrr t2, mhartid
+    slli t2, t2, 3
     li t0, 0x02004000
+    add t0, t0, t2
     li t1, -1
     sw t1, 4(t0)
     sw a0, 0(t0)
@@ -127,14 +188,14 @@ sbi_set_timer:
     li t0, (1 << 7)
     csrs mie, t0
     li a0, 0
-    sw a0, 12(sp)
+    sw a0, 16(sp)
     j trap_exit
 
 sbi_putchar:
     li t0, 0x10000000
     sb a0, 0(t0)
     li a0, 0
-    sw a0, 12(sp)
+    sw a0, 16(sp)
     j trap_exit
 
 sbi_getchar:
@@ -143,11 +204,59 @@ sbi_getchar:
     andi t1, t1, 1
     beqz t1, sbi_getchar_none
     lbu a0, 0(t0)
-    sw a0, 12(sp)
+    sw a0, 16(sp)
     j trap_exit
 sbi_getchar_none:
     li a0, -1
-    sw a0, 12(sp)
+    sw a0, 16(sp)
+    j trap_exit
+
+sbi_hsm:
+    # Only FID 0 (hart_start) is implemented
+    bnez a6, sbi_hsm_err
+    # Validate target hartid (a0): < SBI_MAX_HARTS, online, not already started
+    li t0, SBI_MAX_HARTS
+    bgeu a0, t0, sbi_hsm_err
+    csrr t0, mhartid
+    beq a0, t0, sbi_hsm_err
+
+    slli t1, a0, 2
+    la t2, sbi_hart_online
+    add t2, t2, t1
+    lw t3, 0(t2)
+    beqz t3, sbi_hsm_err
+
+    la t2, sbi_hart_start_addr
+    add t2, t2, t1
+    lw t3, 0(t2)
+    bnez t3, sbi_hsm_already
+
+    # Store opaque, fence, then publish start_addr and send MSIP wakeup
+    la t3, sbi_hart_opaque
+    add t3, t3, t1
+    sw a2, 0(t3)
+    fence rw, rw
+    sw a1, 0(t2)
+    fence rw, rw
+
+    li t2, 0x02000000
+    add t2, t2, t1
+    li t3, 1
+    sw t3, 0(t2)
+
+    li a0, 0
+    sw a0, 16(sp)
+    sw zero, 20(sp)
+    j trap_exit
+
+sbi_hsm_already:
+    li a0, -6          # SBI_ERR_ALREADY_AVAILABLE
+    sw a0, 16(sp)
+    j trap_exit
+
+sbi_hsm_err:
+    li a0, -3          # SBI_ERR_INVALID_PARAM
+    sw a0, 16(sp)
     j trap_exit
 
 do_shutdown:
@@ -162,9 +271,21 @@ trap_exit:
     lw t0, 0(sp)
     lw t1, 4(sp)
     lw t2, 8(sp)
-    lw a0, 12(sp)
-    lw a1, 16(sp)
-    lw a7, 20(sp)
-    addi sp, sp, 32
+    lw t3, 12(sp)
+    lw a0, 16(sp)
+    lw a1, 20(sp)
+    lw a2, 24(sp)
+    lw a6, 28(sp)
+    lw a7, 32(sp)
+    addi sp, sp, 48
     csrrw sp, mscratch, sp
     mret
+
+.section .data
+.align 4
+sbi_hart_online:
+    .fill SBI_MAX_HARTS, 4, 0
+sbi_hart_start_addr:
+    .fill SBI_MAX_HARTS, 4, 0
+sbi_hart_opaque:
+    .fill SBI_MAX_HARTS, 4, 0

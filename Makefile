@@ -102,7 +102,8 @@ clean:
 # run:
 # 	gxemul $(gxemul_flags) $(gxemul_files)
 
-qemu_common_flags       := -kernel $(mos_elf) -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=$(user_disk),if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
+SMP                     ?= 2
+qemu_common_flags       := -kernel $(mos_elf) -smp $(SMP) -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=$(user_disk),if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
 
 run: $(sbi_dep)
 	qemu-system-riscv32 $(qemu_bios_flags) $(qemu_common_flags)

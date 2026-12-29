@@ -2,6 +2,7 @@
 
 Grub's MOS transplanted from MIPS (BUAA MOS) to **RISC-V 32 (`rv32im_zicsr`, Sv32)**, running on QEMU `virt` with OpenSBI and VirtIO-blk.
 
+- 后续演进开发文档：[docs/ROADMAP.md](docs/ROADMAP.md)（SMP 多核 / 现代 Shell / ext4 / 极简 RV32 `cc`）
 - 后续演进开发文档：[docs/ROADMAP.md](docs/ROADMAP.md)（SMP 多核 / 现代 Shell / ext4 / 极简 RV32 `cc` / 最小网络栈）
 
 ## 已完成功能

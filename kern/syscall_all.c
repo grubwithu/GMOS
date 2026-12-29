@@ -1,14 +1,14 @@
+#include <cpu.h>
 #include <env.h>
 #include <mmu.h>
 #include <pmap.h>
 #include <printk.h>
 #include <sched.h>
+#include <spinlock.h>
 #include <syscall.h>
 #include <trap.h>
 
-extern struct Env *curenv;
-
-struct Trapframe *_tf_temp;
+extern Pde kpgdir[];
 
 /* Overview:
  * 	This function is used to print a character on screen.
@@ -17,7 +17,9 @@ struct Trapframe *_tf_temp;
  * 	`c` is the character you want to print.
  */
 void sys_putchar(int c) {
+	spin_lock(&console_lock);
 	printcharc((char)c);
+	spin_unlock(&console_lock);
 	return;
 }
 
@@ -31,10 +33,12 @@ int sys_print_cons(const void *s, u_int num) {
 	if (((u_int)s + num) > UTOP || ((u_int)s) >= UTOP || (s > s + num)) {
 		return -E_INVAL;
 	}
+	spin_lock(&console_lock);
 	u_int i;
 	for (i = 0; i < num; i++) {
 		printcharc(((char *)s)[i]);
 	}
+	spin_unlock(&console_lock);
 	return 0;
 }
 
@@ -62,7 +66,7 @@ void __attribute__((noreturn)) sys_yield(void) {
 	// Hint: Just use 'schedule' with 'yield' set.
 	/* Exercise 4.7: Your code here. */
 	if (curenv) {
-		curenv->env_tf = *_tf_temp;
+		curenv->env_tf = *this_cpu()->tf_temp;
 		curenv->env_tf.regs[10] = 0;
 	}
 	schedule(1);
@@ -252,7 +256,7 @@ int sys_exofork(void) {
 
 	/* Step 2: Copy the current Trapframe below 'KSTACKTOP' to the new env's 'env_tf'. */
 	/* Exercise 4.9: Your code here. (2/4) */
-	e->env_tf = *_tf_temp;
+	e->env_tf = *this_cpu()->tf_temp;
 
 	/* Step 3: Set the new env's 'env_tf.regs[2]' to 0 to indicate the return value in child. */
 	/* Exercise 4.9: Your code here. (3/4) */
@@ -287,23 +291,26 @@ int sys_set_env_status(u_int envid, u_int status) {
 		return -E_INVAL;
 	}
 	//printk("Env %X\n", env->env_id);
+	spin_lock(&sched_lock);
 	/* Step 2: Convert the envid to its corresponding 'struct Env *' using 'envid2env'. */
-	/* Exercise 4.14: Your code here. (2/3) */
-	try(envid2env(envid, &env, 1));
+	int r = envid2env(envid, &env, 1);
+	if (r < 0) {
+		spin_unlock(&sched_lock);
+		return r;
+	}
 
 	/* Step 3: Update 'env_sched_list' if the 'env_status' of 'env' is being changed. */
-	/* Exercise 4.14: Your code here. (3/3) */
 	if (env->env_status != status) {
-		if (env->env_status == ENV_RUNNABLE) {
+		if (env->env_status == ENV_RUNNABLE && env->env_cpu == -1) {
 			TAILQ_REMOVE(&env_sched_list, env, env_sched_link);
-		} else {
+		} else if (status == ENV_RUNNABLE && env->env_cpu == -1) {
 			TAILQ_INSERT_TAIL(&env_sched_list, env, env_sched_link);
 		}
-		
 	}
 
 	/* Step 4: Set the 'env_status' of 'env'. */
 	env->env_status = status;
+	spin_unlock(&sched_lock);
 	return 0;
 }
 
@@ -324,7 +331,7 @@ int sys_set_trapframe(u_int envid, struct Trapframe *tf) {
 	struct Env *env;
 	try(envid2env(envid, &env, 1));
 	if (env == curenv) {
-		*_tf_temp = *tf;
+		*this_cpu()->tf_temp = *tf;
 		// return `tf->regs[10]` (a0) instead of 0, because return value overrides regs[10]
 		// on current trapframe.
 		return tf->regs[10];
@@ -358,86 +365,75 @@ int sys_ipc_recv(u_int dstva) {
 		return -E_INVAL;
 	}
 
-	/* Step 2: Set 'curenv->env_ipc_recving' to 1. */
-	/* Exercise 4.8: Your code here. (1/8) */
-	curenv->env_ipc_recving = 1;
-	/* Step 3: Set the value of 'curenv->env_ipc_dstva'. */
-	/* Exercise 4.8: Your code here. (2/8) */
-	curenv->env_ipc_dstva = dstva;
-	/* Step 4: Set the status of 'curenv' to 'ENV_NOT_RUNNABLE' and remove it from
-	 * 'env_sched_list'. */
-	/* Exercise 4.8: Your code here. (3/8) */
-	curenv->env_status = ENV_NOT_RUNNABLE;
-	TAILQ_REMOVE(&env_sched_list, curenv, env_sched_link);
-	/* Step 5: Give up the CPU and block until a message is received. */
-	curenv->env_tf = *_tf_temp;
-	curenv->env_tf.regs[10] = 0;
+	/* Save context BEFORE publishing env_ipc_recving under sched_lock so no other hart
+	 * can wake and run this env before env_tf is saved. */
+	struct Env *e = curenv;
+	e->env_tf = *this_cpu()->tf_temp;
+	e->env_tf.regs[10] = 0;
+
+	spin_lock(&sched_lock);
+	e->env_ipc_dstva = dstva;
+	e->env_ipc_recving = 1;
+	e->env_status = ENV_NOT_RUNNABLE;
+	e->env_cpu = -1;
+	this_cpu()->cpu_env = NULL;
+	this_cpu()->cpu_pgdir = kpgdir;
+	pgdir_refresh();
+	spin_unlock(&sched_lock);
+
 	schedule(1);
 }
 
-/* Overview:
- *   Try to send a 'value' (together with a page if 'srcva' is not 0) to the target env 'envid'.
- *
- * Post-Condition:
- *   Return 0 on success, and the target env is updated as follows:
- *   - 'env_ipc_recving' is set to 0 to block future sends.
- *   - 'env_ipc_from' is set to the sender's envid.
- *   - 'env_ipc_value' is set to the 'value'.
- *   - 'env_status' is set to 'ENV_RUNNABLE' again to recover from 'ipc_recv'.
- *   - if 'srcva' is not NULL, map 'env_ipc_dstva' to the same page mapped at 'srcva' in 'curenv'
- *     with 'perm'.
- *
- *   Return -E_IPC_NOT_RECV if the target has not been waiting for an IPC message with
- *   'sys_ipc_recv'.
- *   Return the original error when underlying calls fail.
- */
 int sys_ipc_try_send(u_int envid, u_int value, u_int srcva, u_int perm) {
 	struct Env *e;
 	struct Page *p;
 
 	/* Step 1: Check if 'srcva' is either zero or a legal address. */
-	/* Exercise 4.8: Your code here. (4/8) */
 	if (is_illegal_va(srcva) && srcva != 0) {
 		return -E_INVAL;
 	}
-	/* Step 2: Convert 'envid' to 'struct Env *e'. */
-	/* This is the only syscall where the 'envid2env' should be used with 'checkperm' UNSET,
-	 * because the target env is not restricted to 'curenv''s children. */
-	/* Exercise 4.8: Your code here. (5/8) */
-	try(envid2env(envid, &e, 0));
-	/* Step 3: Check if the target is waiting for a message. */
-	/* Exercise 4.8: Your code here. (6/8) */
+
+	spin_lock(&sched_lock);
+	int r = envid2env(envid, &e, 0);
+	if (r < 0) {
+		spin_unlock(&sched_lock);
+		return r;
+	}
 	if (!e->env_ipc_recving) {
+		spin_unlock(&sched_lock);
 		return -E_IPC_NOT_RECV;
 	}
-	/* Step 4: Set the target's ipc fields. */
+
+	/* Map page BEFORE making target runnable so another hart cannot run 'e' before mapping completes. */
+	if (srcva != 0) {
+		Pte *pte;
+		p = page_lookup(curenv->env_pgdir, srcva, &pte);
+		if (!p) {
+			spin_unlock(&sched_lock);
+			return -E_INVAL;
+		}
+		if ((r = page_insert(e->env_pgdir, e->env_asid, p, e->env_ipc_dstva, perm)) < 0) {
+			spin_unlock(&sched_lock);
+			return r;
+		}
+	}
+
 	e->env_ipc_value = value;
 	e->env_ipc_from = curenv->env_id;
 	e->env_ipc_perm = PTE_V | perm;
 	e->env_ipc_recving = 0;
 
-	/* Step 5: Set the target's status to 'ENV_RUNNABLE' again and insert it to the tail of
-	 * 'env_sched_list'. */
-	/* Exercise 4.8: Your code here. (7/8) */
 	e->env_status = ENV_RUNNABLE;
+	e->env_cpu = -1;
 	TAILQ_INSERT_TAIL(&env_sched_list, e, env_sched_link);
-	/* Step 6: If 'srcva' is not zero, map the page at 'srcva' in 'curenv' to 'e->env_ipc_dstva'
-	 * in 'e'. */
-	/* Return -E_INVAL if 'srcva' is not zero and not mapped in 'curenv'. */
-	if (srcva != 0) {
-		/* Exercise 4.8: Your code here. (8/8) */
-		Pte* pte;
-		p = page_lookup(curenv->env_pgdir, srcva, &pte);
-		if (!p) {
-			return -E_INVAL;
-		}
-		page_insert(e->env_pgdir, e->env_asid, p, e->env_ipc_dstva, perm);
-	}
+	spin_unlock(&sched_lock);
 	return 0;
 }
 
 int sys_cgetc(void) {
+	spin_lock(&console_lock);
 	int ch = scancharc();
+	spin_unlock(&console_lock);
 	return ch < 0 ? 0 : ch;
 }
 
@@ -503,23 +499,27 @@ int sys_read_dev(u_int va, u_int pa, u_int len) {
 }
 
 int sys_get_page_table_entry(u_int va, u_int* pte) {
-	Pte* _pte;
-	Pde* _pde = ((void*)cur_pgdir) + (PDX(va) << 2);
+	Pte *_pte;
+	spin_lock(&pmap_lock);
+	Pde *_pde = ((void *)cur_pgdir) + (PDX(va) << 2);
 	if ((*_pde) & PTE_V) {
-		_pte = (void*)(((*_pde) << 2) & ~0xFFF) + (PTX(va) << 2);
+		_pte = (void *)(((*_pde) << 2) & ~0xFFF) + (PTX(va) << 2);
 		if ((*_pte) & PTE_V) {
-			*pte = *_pte;
+			u_int val = *_pte;
+			spin_unlock(&pmap_lock);
+			*pte = val;
 			return 0;
-		} else {
-			return -E_INVAL;
 		}
-	} else {
-		return -E_INVAL;
 	}
+	spin_unlock(&pmap_lock);
+	return -E_INVAL;
 }
 
 int sys_get_page_directory_entry(u_int va) {
-	return *(u_int*)(((void*)cur_pgdir) + (PDX(va) << 2));
+	spin_lock(&pmap_lock);
+	u_int val = *(u_int *)(((void *)cur_pgdir) + (PDX(va) << 2));
+	spin_unlock(&pmap_lock);
+	return val;
 }
 
 void *syscall_table[MAX_SYSNO] = {
@@ -581,9 +581,9 @@ void do_syscall(struct Trapframe *tf) {
 	// arg5 = *(u_int*)(((void*)tf->regs[2]) + 20);
 
 	/**
-	 * 由于在 SAVE_ALL 时放弃了 KSTACKTOP-1 的设计，因此这地方用一个全局变量来代替。
+	 * 保存当前核的 Trapframe 指针，供 sys_yield / sys_exofork / sys_ipc_recv / sys_set_trapframe 使用。
 	*/
-	_tf_temp = tf;
+	this_cpu()->tf_temp = tf;
 
 	/* Step 5: Invoke 'func' with retrieved arguments and store its return value to $v0 in 'tf'.
 	 */

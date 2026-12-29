@@ -1,11 +1,13 @@
 #include <asm/cp0regdef.h>
 #include <asm/csrdef.h>
+#include <cpu.h>
 #include <elf.h>
 #include <env.h>
 #include <mmu.h>
 #include <pmap.h>
 #include <printk.h>
 #include <sched.h>
+#include <spinlock.h>
 
 // The maximum number of available ASIDs.
 // Our bitmap requires this to be a multiple of 32.
@@ -13,10 +15,9 @@
 
 struct Env envs[NENV] __attribute__((aligned(BY2PG))); // All environments
 
-struct Env *curenv = NULL;	      // the current env
 static struct Env_list env_free_list; // Free list
 
-// Invariant: 'env' in 'env_sched_list' iff. 'env->env_status' is 'RUNNABLE'.
+// Invariant: 'env' in 'env_sched_list' iff. 'env->env_status == ENV_RUNNABLE && env->env_cpu == -1'.
 struct Env_sched_list env_sched_list; // Runnable list
 
 static Pde *base_pgdir;
@@ -172,6 +173,7 @@ void env_init(void) {
 	/* Exercise 3.1: Your code here. (2/2) */
 	for (i = NENV - 1; i >= 0; i--) {
 		envs[i].env_status = ENV_FREE;
+		envs[i].env_cpu = -1;
 		LIST_INSERT_HEAD(&env_free_list, envs + i, env_link);
 	}
 	/*
@@ -250,41 +252,43 @@ static int env_setup_vm(struct Env *e) {
  */
 int env_alloc(struct Env **new, u_int parent_id) {
 	struct Env *e;
+	int r;
 
-	/* Step 1: Get a free Env from 'env_free_list' */
-	/* Exercise 3.4: Your code here. (1/4) */
+	spin_lock(&sched_lock);
 	e = LIST_FIRST(&env_free_list);
 	if (!e) {
+		spin_unlock(&sched_lock);
 		return -E_NO_FREE_ENV;
 	}
-	/* Step 2: Call a 'env_setup_vm' to initialize the user address space for this new Env. */
-	/* Exercise 3.4: Your code here. (2/4) */
+	if ((r = asid_alloc(&e->env_asid)) < 0) {
+		spin_unlock(&sched_lock);
+		return r;
+	}
+	LIST_REMOVE(e, env_link);
 	e->env_parent_id = parent_id;
-	try(asid_alloc(&e->env_asid));
-	try(env_setup_vm(e));
-	/* Step 3: Initialize these fields for the new Env with appropriate values:
-	 *   'env_user_tlb_mod_entry' (lab4), 'env_runs' (lab6), 'env_id' (lab3), 'env_asid' (lab3),
-	 *   'env_parent_id' (lab3)
-	 *
-	 * Hint:
-	 *   Use 'asid_alloc' to allocate a free asid.
-	 *   Use 'mkenvid' to allocate a free envid.
-	 */
-	e->env_runs = 0;	       // for lab6
+	e->env_status = ENV_NOT_RUNNABLE;
+	e->env_cpu = -1;
+	e->env_runs = 0;
 	e->env_user_tlb_mod_entry = 0;
 	e->env_ipc_recving = 0;
-	/* Exercise 3.4: Your code here. (3/4) */
 	e->env_id = mkenvid(e);
-	/* Step 4: Initialize the sp and 'cp0_status' in 'e->env_tf'. */
-	// Timer interrupt (STATUS_IM4) will be enabled.
+	spin_unlock(&sched_lock);
+
+	if ((r = env_setup_vm(e)) < 0) {
+		spin_lock(&sched_lock);
+		asid_free(e->env_asid);
+		e->env_status = ENV_FREE;
+		LIST_INSERT_HEAD(&env_free_list, e, env_link);
+		spin_unlock(&sched_lock);
+		return r;
+	}
+
+	// Timer interrupt will be enabled upon returning to U-mode via sret.
 	e->env_tf.sstatus = 0x80046122UL;
 	// Keep space for 'argc' and 'argv'.
 	e->env_tf.sscratch = USTACKTOP - sizeof(int) - sizeof(char **);
 	e->env_tf.regs[2] = e->env_tf.sscratch;
 
-	/* Step 5: Remove the new Env from env_free_list. */
-	/* Exercise 3.4: Your code here. (4/4) */
-	LIST_REMOVE(e, env_link);
 	*new = e;
 	return 0;
 }
@@ -363,18 +367,14 @@ static void load_icode(struct Env *e, const void *binary, size_t size) {
  */
 struct Env *env_create(const void *binary, size_t size, int priority) {
 	struct Env *e;
-	/* Step 1: Use 'env_alloc' to alloc a new env, with 0 as 'parent_id'. */
-	/* Exercise 3.7: Your code here. (1/3) */
-	env_alloc(&e, 0);	
-	/* Step 2: Assign the 'priority' to 'e' and mark its 'env_status' as runnable. */
-	/* Exercise 3.7: Your code here. (2/3) */
+	panic_on(env_alloc(&e, 0));
+	load_icode(e, binary, size);
+	spin_lock(&sched_lock);
 	e->env_pri = priority;
 	e->env_status = ENV_RUNNABLE;
-	/* Step 3: Use 'load_icode' to load the image from 'binary', and insert 'e' into
-	 * 'env_sched_list' using 'TAILQ_INSERT_HEAD'. */
-	/* Exercise 3.7: Your code here. (3/3) */
-	load_icode(e, binary, size);
+	e->env_cpu = -1;
 	TAILQ_INSERT_HEAD(&env_sched_list, e, env_sched_link);
+	spin_unlock(&sched_lock);
 	return e;
 }
 
@@ -387,6 +387,25 @@ void env_free(struct Env *e) {
 
 	/* Hint: Note the environment's demise.*/
 	printk("[%08x] free env %08x\n", curenv ? curenv->env_id : 0, e->env_id);
+
+	/* Detach 'e' from scheduler and switch away from its pgdir before freeing pages. */
+	spin_lock(&sched_lock);
+	while (e != curenv && e->env_cpu != -1) {
+		spin_unlock(&sched_lock);
+		asm volatile("nop");
+		spin_lock(&sched_lock);
+	}
+	if (e->env_status == ENV_RUNNABLE && e->env_cpu == -1) {
+		TAILQ_REMOVE(&env_sched_list, (e), env_sched_link);
+	}
+	e->env_status = ENV_NOT_RUNNABLE;
+	e->env_cpu = -1;
+	if (curenv == e) {
+		curenv = NULL;
+		cur_pgdir = kpgdir;
+		pgdir_refresh();
+	}
+	spin_unlock(&sched_lock);
 
 	/* Hint: Flush all mapped pages in the user portion of the address space */
 	for (pdeno = 0; pdeno < PDX(UTOP); pdeno++) {
@@ -412,28 +431,27 @@ void env_free(struct Env *e) {
 	}
 	/* Hint: free the page directory. */
 	page_decref(pa2page(PADDR(e->env_pgdir)));
-	/* Hint: free the ASID */
-	asid_free(e->env_asid);
 	/* Hint: invalidate page directory in TLB */
 	tlb_invalidate(e->env_asid, UVPT + (PDX(UVPT) << PGSHIFT));
-	/* Hint: return the environment to the free list. */
-	if (e->env_status == ENV_RUNNABLE) {
-		TAILQ_REMOVE(&env_sched_list, (e), env_sched_link);
-	}
+
+	/* Hint: free ASID and return the environment to the free list. */
+	spin_lock(&sched_lock);
+	asid_free(e->env_asid);
 	e->env_status = ENV_FREE;
 	LIST_INSERT_HEAD((&env_free_list), (e), env_link);
+	spin_unlock(&sched_lock);
 }
 
 /* Overview:
  *  Free env e, and schedule to run a new env if e is the current env.
  */
 void env_destroy(struct Env *e) {
+	int is_self = (curenv == e);
 	/* Hint: free e. */
 	env_free(e);
 
 	/* Hint: schedule to run a new environment. */
-	if (curenv == e) {
-		curenv = NULL;
+	if (is_self) {
 		printk("i am killed ... \n");
 		schedule(1);
 	}
