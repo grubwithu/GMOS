@@ -17,7 +17,7 @@
 
 /* Verify runtime.h ABI layout matches GMOS kernel/userland headers at compile time */
 _Static_assert(sizeof(struct Page) == 12, "Page size mismatch with cc runtime");
-_Static_assert(sizeof(struct Env) == 500, "Env size mismatch with cc runtime");
+_Static_assert(sizeof(struct Env) == 508, "Env size mismatch with cc runtime");
 _Static_assert(__builtin_offsetof(struct Env, env_id) == 176, "Env.env_id offset");
 _Static_assert(__builtin_offsetof(struct Env, env_ipc_value) == 208, "Env.env_ipc_value offset");
 _Static_assert(__builtin_offsetof(struct Env, env_runs) == 232, "Env.env_runs offset");

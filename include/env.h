@@ -44,12 +44,17 @@ struct Env {
 	// EL02: process exit code and current working directory
 	int env_exit_code;
 	char env_cwd[256];
+
+	// EL05: microkernel IRQ notification & timed IPC wait
+	u_int env_ipc_timeout;
+	u_int env_irq;
 };
 
 int env_get_exit_code(u_int envid, int *code);
 
 LIST_HEAD(Env_list, Env);
 TAILQ_HEAD(Env_sched_list, Env);
+extern struct Env envs[NENV];
 #define curenv (this_cpu()->cpu_env)
 extern struct Env_sched_list env_sched_list; // runnable env list
 

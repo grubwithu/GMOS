@@ -53,6 +53,13 @@ struct Filefd {
 	struct File f_file;
 };
 
+// file descriptor + network socket (EL05)
+struct Sockfd {
+	struct Fd s_fd;
+	int s_sockid;
+	int s_type;
+};
+
 int fd_alloc(struct Fd **fd);
 int fd_lookup(int fdnum, struct Fd **fd);
 void *fd2data(struct Fd *);
@@ -62,5 +69,6 @@ int num2fd(int fd);
 extern struct Dev devcons;
 extern struct Dev devfile;
 extern struct Dev devpipe;
+extern struct Dev devsock;
 
 #endif

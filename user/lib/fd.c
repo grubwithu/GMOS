@@ -6,6 +6,7 @@
 static struct Dev *devtab[] = {&devfile, &devcons,
 #if !defined(LAB) || LAB >= 6
 			       &devpipe,
+			       &devsock,
 #endif
 			       0};
 

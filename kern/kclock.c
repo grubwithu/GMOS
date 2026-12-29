@@ -1,10 +1,12 @@
+#include <cpu.h>
 #include <drivers/dev_sbi.h>
 #include <kclock.h>
 #include <printk.h>
 #include <asm/csrdef.h>
 
 void clock_init(void) {
-    asm volatile("csrrs x0, sie, %0" : :"r"(INT_TIME));
+    u_int mask = (cpuid() == 0) ? (INT_TIME | INT_EXT) : INT_TIME;
+    asm volatile("csrrs x0, sie, %0" : :"r"(mask));
     clock_set_next_event();
 }
 

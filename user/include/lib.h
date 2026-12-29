@@ -5,6 +5,7 @@
 #include <fd.h>
 #include <mmu.h>
 #include <pmap.h>
+#include <socket.h>
 #include <syscall.h>
 #include <trap.h>
 
@@ -72,6 +73,8 @@ int syscall_get_page_directory_entry(u_int va);
 void syscall_env_exit(int code) __attribute__((noreturn));
 int syscall_get_exit_code(u_int envid, int *code);
 int syscall_chdir(const char *path);
+int syscall_irq_register(u_int irq);
+int syscall_ipc_recv_timeout(void *dstva, u_int timeout_ticks);
 
 // ipc.c
 void ipc_send(u_int whom, u_int val, const void *srcva, u_int perm);

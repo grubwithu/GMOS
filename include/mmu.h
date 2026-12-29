@@ -61,6 +61,10 @@
 #define PHY_VIRIO_END 0x10009000UL
 #define VIR_VIRIO_END 0xA0009000UL
 
+// QEMU virt PLIC (4 MiB region mapped via Sv32 superpage at 0xAC000000)
+#define PHY_PLIC_BEGIN 0x0C000000UL
+#define VIR_PLIC_BEGIN 0xAC000000UL
+
 
 /*
  o     4G ----------->  +----------------------------+------------0x100000000

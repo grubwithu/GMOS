@@ -1,6 +1,7 @@
 #include <cpu.h>
 #include <env.h>
 #include <mmu.h>
+#include <plic.h>
 #include <pmap.h>
 #include <printk.h>
 #include <sched.h>
@@ -422,6 +423,7 @@ int sys_ipc_try_send(u_int envid, u_int value, u_int srcva, u_int perm) {
 	e->env_ipc_from = curenv->env_id;
 	e->env_ipc_perm = PTE_V | perm;
 	e->env_ipc_recving = 0;
+	e->env_ipc_timeout = 0;
 
 	e->env_status = ENV_RUNNABLE;
 	e->env_cpu = -1;
@@ -565,6 +567,70 @@ int sys_chdir(const char *path) {
 	return 0;
 }
 
+int sys_irq_register(u_int irq) {
+	int r = plic_register_env(irq, curenv->env_id);
+	if (r == 0) {
+		curenv->env_irq = irq;
+	}
+	return r;
+}
+
+int sys_ipc_recv_timeout(u_int dstva, u_int timeout_ticks) {
+	if (dstva != 0 && is_illegal_va(dstva)) {
+		return -E_INVAL;
+	}
+
+	struct Env *e = curenv;
+	if (e->env_irq != 0) {
+		spin_lock(&sched_lock);
+		plic_unmask_for_env(e->env_irq);
+		if (plic_consume_pending(e->env_irq)) {
+			spin_unlock(&sched_lock);
+			return -E_INTR;
+		}
+		spin_unlock(&sched_lock);
+	}
+
+	e->env_tf = *this_cpu()->tf_temp;
+	e->env_tf.regs[10] = 0;
+
+	spin_lock(&sched_lock);
+	if (e->env_irq != 0 && plic_consume_pending(e->env_irq)) {
+		spin_unlock(&sched_lock);
+		return -E_INTR;
+	}
+	e->env_ipc_dstva = dstva;
+	e->env_ipc_recving = 1;
+	e->env_ipc_timeout = timeout_ticks;
+	e->env_status = ENV_NOT_RUNNABLE;
+	e->env_cpu = -1;
+	this_cpu()->cpu_env = NULL;
+	this_cpu()->cpu_pgdir = kpgdir;
+	pgdir_refresh();
+	spin_unlock(&sched_lock);
+
+	schedule(1);
+}
+
+void ipc_tick_timeouts(void) {
+	spin_lock(&sched_lock);
+	for (int i = 0; i < NENV; i++) {
+		struct Env *e = &envs[i];
+		if (e->env_status == ENV_NOT_RUNNABLE && e->env_ipc_recving &&
+		    e->env_ipc_timeout > 0) {
+			e->env_ipc_timeout--;
+			if (e->env_ipc_timeout == 0) {
+				e->env_ipc_recving = 0;
+				e->env_tf.regs[10] = (unsigned long)(-E_TIMEOUT);
+				e->env_status = ENV_RUNNABLE;
+				e->env_cpu = -1;
+				TAILQ_INSERT_TAIL(&env_sched_list, e, env_sched_link);
+			}
+		}
+	}
+	spin_unlock(&sched_lock);
+}
+
 void *syscall_table[MAX_SYSNO] = {
     [SYS_putchar] = sys_putchar,
     [SYS_print_cons] = sys_print_cons,
@@ -589,6 +655,8 @@ void *syscall_table[MAX_SYSNO] = {
 	[SYS_env_exit] = sys_env_exit,
 	[SYS_get_exit_code] = sys_get_exit_code,
 	[SYS_chdir] = sys_chdir,
+	[SYS_irq_register] = sys_irq_register,
+	[SYS_ipc_recv_timeout] = sys_ipc_recv_timeout,
 };
 
 /* Overview:

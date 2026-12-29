@@ -1,6 +1,7 @@
 #include <asm/asm.h>
 #include <cpu.h>
 #include <env.h>
+#include <plic.h>
 #include <pmap.h>
 #include <printk.h>
 #include <kclock.h>
@@ -22,6 +23,7 @@ void riscv_init(u_int hartid) {
 	// riscv_mmu_test();
 	// lab3:
 	env_init();
+	plic_init();
 	trap_begin();
 
 	// lab6:
@@ -29,6 +31,7 @@ void riscv_init(u_int hartid) {
 	// lab5:
 	// ENV_CREATE(user_fstest);
 	ENV_CREATE(fs_serv);  // This must be the second env!
+	ENV_CREATE(net_serv); // EL05: microkernel network stack server (envs[2])
 	printLogo();
 
 	// EL01 SMP: boot secondary harts after kernel structures & MMU are ready

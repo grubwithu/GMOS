@@ -4,6 +4,7 @@
 #include <elf.h>
 #include <env.h>
 #include <mmu.h>
+#include <plic.h>
 #include <pmap.h>
 #include <printk.h>
 #include <sched.h>
@@ -243,6 +244,7 @@ static int env_setup_vm(struct Env *e) {
 	for (u_int i = VIR_VIRIO_BEGIN; i < VIR_VIRIO_END; i += BY2PG) {
 		*(e->env_pgdir + PDX(i)) = *(base_pgdir + PDX(i));
 	}
+	*(e->env_pgdir + PDX(VIR_PLIC_BEGIN)) = *(base_pgdir + PDX(VIR_PLIC_BEGIN));
 	if (e->env_parent_id == 0) {
 		struct Page *ustack;
 		panic_on(page_alloc(&ustack));
@@ -301,6 +303,8 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	e->env_runs = 0;
 	e->env_user_tlb_mod_entry = 0;
 	e->env_ipc_recving = 0;
+	e->env_ipc_timeout = 0;
+	e->env_irq = 0;
 	e->env_id = mkenvid(e);
 	spin_unlock(&sched_lock);
 
@@ -466,6 +470,10 @@ void env_free(struct Env *e) {
 
 	/* Hint: free ASID, record exit status, and return the environment to the free list. */
 	spin_lock(&sched_lock);
+	if (e->env_irq != 0) {
+		plic_unregister_env(e->env_id);
+		e->env_irq = 0;
+	}
 	exit_hist[exit_hist_idx % EXIT_HIST_SIZE].env_id = e->env_id;
 	exit_hist[exit_hist_idx % EXIT_HIST_SIZE].exit_code = e->env_exit_code;
 	exit_hist_idx++;
