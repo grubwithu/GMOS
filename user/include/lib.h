@@ -1,5 +1,6 @@
 #ifndef LIB_H
 #define LIB_H
+#include <args.h>
 #include <env.h>
 #include <fd.h>
 #include <mmu.h>
