@@ -1,12 +1,13 @@
 #ifndef _PMAP_H_
 #define _PMAP_H_
 
+#include <cpu.h>
 #include <mmu.h>
 #include <printk.h>
 #include <queue.h>
 #include <types.h>
 
-extern Pde *cur_pgdir;
+#define cur_pgdir (this_cpu()->cpu_pgdir)
 
 extern struct Page *pages;
 
@@ -86,6 +87,7 @@ void page_check(void);
 
 void riscv_mmu_test();
 void riscv_mmu_enable(void);
+void riscv_mmu_enable_secondary(void);
 void va_walk(Pde* pgdir, u_int va);
 
 #endif /* _PMAP_H_ */

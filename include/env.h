@@ -1,6 +1,7 @@
 #ifndef _ENV_H_
 #define _ENV_H_
 
+#include <cpu.h>
 #include <mmu.h>
 #include <queue.h>
 #include <trap.h>
@@ -36,11 +37,14 @@ struct Env {
 
 	// Lab 6 scheduler counts
 	u_int env_runs; // number of times been env_run'ed
+
+	// EL01 SMP: hartid currently running this env, or -1 if not running
+	int env_cpu;
 };
 
 LIST_HEAD(Env_list, Env);
 TAILQ_HEAD(Env_sched_list, Env);
-extern struct Env *curenv;		     // the current env
+#define curenv (this_cpu()->cpu_env)
 extern struct Env_sched_list env_sched_list; // runnable env list
 
 void env_init(void);

@@ -1,50 +1,28 @@
+#include <cpu.h>
 #include <env.h>
 #include <pmap.h>
-#include <sched.h>
 #include <printk.h>
+#include <sched.h>
+#include <spinlock.h>
 
-/* Overview:
- *   Implement a round-robin scheduling to select a runnable env and schedule it using 'env_run'.
- *
- * Post-Condition:
- *   If 'yield' is set (non-zero), 'curenv' should not be scheduled again unless it is the only
- *   runnable env.
- *
- * Hints:
- *   1. The variable 'count' used for counting slices should be defined as 'static'.
- *   2. Use variable 'env_sched_list', which contains and only contains all runnable envs.
- *   3. You shouldn't use any 'return' statement because this function is 'noreturn'.
- */
+extern Pde kpgdir[];
+
 void schedule(int yield) {
-	static int count = 0; // remaining time slices of current env
-	struct Env *e = curenv;
-
-	/* We always decrease the 'count' by 1.
+	/* Multi-core Round-Robin Scheduler (invariant under sched_lock:
+	 *   e in env_sched_list <==> e->env_status == ENV_RUNNABLE && e->env_cpu == -1)
 	 *
-	 * If 'yield' is set, or 'count' has been decreased to 0, or 'e' (previous 'curenv') is
-	 * 'NULL', or 'e' is not runnable, then we pick up a new env from 'env_sched_list' (list of
-	 * all runnable envs), set 'count' to its priority, and schedule it with 'env_run'. **Panic
-	 * if that list is empty**.
-	 *
-	 * (Note that if 'e' is still a runnable env, we should move it to the tail of
-	 * 'env_sched_list' before picking up another env from its head, or we will schedule the
-	 * head env repeatedly.)
-	 *
-	 * Otherwise, we simply schedule 'e' again.
-	 *
-	 * You may want to use macros below:
-	 *   'TAILQ_FIRST', 'TAILQ_REMOVE', 'TAILQ_INSERT_TAIL'
+	 * Step 1: Acquire sched_lock, get e = cpu->cpu_env, and decrement cpu->sched_cnt.
+	 * Step 2: If !yield && cpu->sched_cnt > 0 && e != NULL && e->env_status == ENV_RUNNABLE,
+	 *         unlock sched_lock and keep running 'e' via env_run(e).
+	 * Step 3: Otherwise, if e != NULL && e->env_status == ENV_RUNNABLE, set e->env_cpu = -1
+	 *         and push 'e' back to the tail of env_sched_list. Clear cpu->cpu_env = NULL.
+	 * Step 4: If env_sched_list is empty, switch cpu->cpu_pgdir = kpgdir, pgdir_refresh(),
+	 *         release sched_lock, and enter idle loop via cpu_idle_enter(cpu->kstack_top).
+	 * Step 5: Pop the head 'e' of env_sched_list, set e->env_cpu = cpu->hartid,
+	 *         cpu->cpu_env = e, cpu->sched_cnt = e->env_pri, unlock sched_lock, and env_run(e).
 	 */
-	/* Exercise 3.12: Your code here. */
-	count--;
-	if (yield != 0 || count <= 0 || e == NULL || e->env_status != ENV_RUNNABLE) {
-		panic_on(TAILQ_EMPTY(&env_sched_list));
-		if (e != NULL && e->env_status == ENV_RUNNABLE) {
-			TAILQ_REMOVE(&env_sched_list, e, env_sched_link);
-			TAILQ_INSERT_TAIL(&env_sched_list, e, env_sched_link);
-		}
-		e = TAILQ_FIRST(&env_sched_list);
-		count = e->env_pri;
-	} 
-	env_run(e);
+	/* Exercise EL1.7: Your code here. */
+	(void)yield;
+	(void)kpgdir;
+	panic("Exercise EL1.7 not implemented");
 }

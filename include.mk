@@ -14,13 +14,13 @@ endif
 ifeq ($(TOOLCHAIN),gcc)
   CROSS_COMPILE  := riscv64-unknown-elf-
   CC             := $(CROSS_COMPILE)gcc
-  CFLAGS         += --std=gnu99 -D__riscv_endian__=$(ENDIAN) -fno-pic -ffreestanding -fno-stack-protector -fno-builtin -Wa,-fPIC -Wall -march=rv32im_zicsr -mabi=ilp32
+  CFLAGS         += --std=gnu99 -D__riscv_endian__=$(ENDIAN) -fno-pic -ffreestanding -fno-stack-protector -fno-builtin -Wa,-fPIC -Wall -march=rv32ima_zicsr -mabi=ilp32
   LD             := $(CROSS_COMPILE)ld
   LDFLAGS        += -$(ENDIAN) -G 0 -static -n -nostdlib --fatal-warnings -m elf32lriscv --no-warn-rwx-segments
   OBJDUMP        := $(CROSS_COMPILE)objdump
 else
   CC             := clang
-  CFLAGS         += --target=riscv32 --std=gnu99 -D__riscv_endian__=$(ENDIAN) -fno-pic -ffreestanding -fno-stack-protector -fno-builtin -Wall -march=rv32im_zicsr -mabi=ilp32 -Wno-int-conversion -Wno-incompatible-pointer-types
+  CFLAGS         += --target=riscv32 --std=gnu99 -D__riscv_endian__=$(ENDIAN) -fno-pic -ffreestanding -fno-stack-protector -fno-builtin -Wall -march=rv32ima_zicsr -mabi=ilp32 -Wno-int-conversion -Wno-incompatible-pointer-types
   LD             := $(or $(shell which ld.lld ld.lld-21 ld.lld-20 ld.lld-19 ld.lld-18 2>/dev/null | head -n 1),ld.lld)
   LDFLAGS        += -static -n -nostdlib -m elf32lriscv
   OBJDUMP        := $(or $(shell which llvm-objdump 2>/dev/null),objdump)

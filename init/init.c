@@ -1,15 +1,17 @@
 #include <asm/asm.h>
+#include <cpu.h>
 #include <env.h>
 #include <pmap.h>
 #include <printk.h>
 #include <kclock.h>
+#include <sched.h>
 #include <trap.h>
 #include <disk.h>
 
 void printLogo(void);
 
-void riscv_init() {
-	printk("\nStarting...\n");
+void riscv_init(u_int hartid) {
+	printk("\nStarting on Hart %u...\n", hartid);
 	// lab2:
 	riscv_detect_memory();
 	riscv_vm_init();
@@ -21,24 +23,28 @@ void riscv_init() {
 	// lab3:
 	env_init();
 	trap_begin();
-	// ENV_CREATE_PRIORITY(user_bare_loop, 1);
-	// ENV_CREATE_PRIORITY(user_bare_loop, 2);
-
-	// lab4:
-	// ENV_CREATE(user_tltest);
-	//ENV_CREATE(user_fktest);
-	// ENV_CREATE(user_pingpong);
 
 	// lab6:
 	ENV_CREATE(user_icode);  // This must be the first env!
 	// lab5:
 	// ENV_CREATE(user_fstest);
 	ENV_CREATE(fs_serv);  // This must be the second env!
-	// ENV_CREATE(user_devtst);
 	printLogo();
-	clock_init();
 
-	while (1);
+	// EL01 SMP: boot secondary harts after kernel structures & MMU are ready
+	smp_start_secondary_harts();
+
+	clock_init();
+	schedule(0);
+}
+
+void riscv_secondary_init(u_int hartid) {
+	riscv_mmu_enable_secondary();
+	trap_begin();
+	clock_init();
+	printk("SMP: Hart %u online.\n", hartid);
+	__sync_fetch_and_add(&ncpu_online, 1);
+	schedule(0);
 }
 
 void printLogo() {

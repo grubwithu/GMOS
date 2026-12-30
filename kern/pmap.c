@@ -4,12 +4,12 @@
 #include <mmu.h>
 #include <pmap.h>
 #include <printk.h>
+#include <spinlock.h>
 
 /* These variables are set by riscv_detect_memory() */
 static u_long memsize; /* Maximum physical address */
 u_long npage;	       /* Amount of memory(in pages) */
 
-Pde *cur_pgdir;
 extern Pde kpgdir[];
 
 
@@ -123,7 +123,7 @@ void page_init(void) {
  *
  * Hint: Use LIST_FIRST and LIST_REMOVE defined in include/queue.h.
  */
-int page_alloc(struct Page **new) {
+static int page_alloc_locked(struct Page **new) {
 	/* Step 1: Get a page from free memory. If fails, return the error code.*/
 	struct Page *pp;
 	/* Exercise 2.4: Your code here. (1/2) */
@@ -141,53 +141,38 @@ int page_alloc(struct Page **new) {
 	return 0;
 }
 
-/* Overview:
- *   Release a page 'pp', mark it as free.
- *
- * Pre-Condition:
- *   'pp->pp_ref' is '0'.
- */
-void page_free(struct Page *pp) {
+int page_alloc(struct Page **new) {
+	spin_lock(&pmap_lock);
+	int r = page_alloc_locked(new);
+	spin_unlock(&pmap_lock);
+	return r;
+}
+
+static void page_free_locked(struct Page *pp) {
 	assert(pp->pp_ref == 0);
 	/* Just insert it into 'page_free_list'. */
 	/* Exercise 2.5: Your code here. */
 	LIST_INSERT_HEAD(&page_free_list, pp, pp_link);
 }
 
-/* Overview:
- *   Given 'pgdir', a pointer to a page directory, 'pgdir_walk' returns a pointer to the page table
- *   entry (with permission PTE_D|PTE_V) for virtual address 'va'.
- *
- * Pre-Condition:
- *   'pgdir' is a two-level page table structure.
- *
- * Post-Condition:
- *   If we're out of memory, return -E_NO_MEM.
- *   Otherwise, we get the page table entry, store
- *   the value of page table entry to *ppte, and return 0, indicating success.
- *
- * Hint:
- *   We use a two-level pointer to store page table entry and return a state code to indicate
- *   whether this function succeeds or not.
- */
-static int pgdir_walk(Pde *pgdir, u_long va, int create, Pte **ppte) {
-	//printk("Enter pgdir_walk\n");
+void page_free(struct Page *pp) {
+	spin_lock(&pmap_lock);
+	page_free_locked(pp);
+	spin_unlock(&pmap_lock);
+}
+
+static int pgdir_walk_locked(Pde *pgdir, u_long va, int create, Pte **ppte) {
 	Pde *pgdir_entryp;
 	struct Page *pp;
-	// printk("%X\n", pgdir);
 	/* Step 1: Get the corresponding page directory entry. */
-	/* Exercise 2.6: Your code here. (1/3) */
 	pgdir_entryp = (Pde*)((u_long) pgdir + (PDX(va) << 2));
 	/* Step 2: If the corresponding page table is not existent (valid) and parameter `create`
-	 * is set, create one. Set the permission bits 'PTE_D | PTE_V' for this new page in the
-	 * page directory.
-	 * If failed to allocate a new page (out of memory), return the error. */
-	/* Exercise 2.6: Your code here. (2/3) */
+	 * is set, create one. */
 	if ((*pgdir_entryp & PTE_V) && !(*pgdir_entryp & (PTE_R | PTE_W | PTE_X))) {
 		pp = pa2page(PTE_ADDR(*pgdir_entryp));
 	} else {
 		if (create) {
-			int code = page_alloc(&pp);
+			int code = page_alloc_locked(&pp);
 			if (code != 0) return code;
 			pp->pp_ref = 1;
 			*pgdir_entryp = PTE_V | PTE_G | (page2kva(pp) >> 2);
@@ -198,73 +183,19 @@ static int pgdir_walk(Pde *pgdir, u_long va, int create, Pte **ppte) {
 		}
 	}
 	/* Step 3: Assign the kernel virtual address of the page table entry to '*ppte'. */
-	/* Exercise 2.6: Your code here. (3/3) */
 	*ppte = (Pte*)(page2kva(pp) | (PTX(va) << 2));
 	return 0;
 }
 
-/* Overview:
- *   Map the physical page 'pp' at virtual address 'va'. The permission (the low 12 bits) of the
- *   page table entry should be set to 'perm|PTE_V'.
- *
- * Post-Condition:
- *   Return 0 on success
- *   Return -E_NO_MEM, if page table couldn't be allocated
- *
- * Hint:
- *   If there is already a page mapped at `va`, call page_remove() to release this mapping.
- *   The `pp_ref` should be incremented if the insertion succeeds.
- */
-int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) {
-	Pte *pte;
-
-	/* Step 1: Get corresponding page table entry. */
-	pgdir_walk(pgdir, va, 0, &pte);
-
-
-	if (pte && (*pte & PTE_V)) {
-		if (pa2page(PTE_ADDR(*pte)) != pp) {
-			page_remove(pgdir, asid, va);
-		} else {
-			*pte  = ((*pte) & ~0x3FFUL) | perm | PTE_A | PTE_V;
-			tlb_invalidate(asid, va);
-			return 0;
-		}
-	}
-
-	/* Step 2: Re-get or create the page table entry. */
-	/* If failed to create, return the error. */
-	/* Exercise 2.7: Your code here. (2/3) */
-	int code = pgdir_walk(pgdir, va, 1, &pte);
-	if (code != 0) return code;
-	/* Step 3: Insert the page to the page table entry with 'perm | PTE_V' and increase its
-	 * 'pp_ref'. */
-	/* Exercise 2.7: Your code here. (3/3) */
-	*pte = (page2kva(pp) >> 2) | perm | PTE_V;
-	pp->pp_ref++;
-	/* Step 4: Flush TLB with 'tlb_invalidate' AFTER updating the PTE. */
-	tlb_invalidate(asid, va);
-	return 0;
-}
-
-/*Overview:
-    Look up the Page that virtual address `va` map to.
-  Post-Condition:
-    Return a pointer to corresponding Page, and store it's page table entry to *ppte.
-    If `va` doesn't mapped to any Page, return NULL.*/
-struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte) {
+static struct Page *page_lookup_locked(Pde *pgdir, u_long va, Pte **ppte) {
 	struct Page *pp;
 	Pte *pte;
 
-	/* Step 1: Get the page table entry. */
-	pgdir_walk(pgdir, va, 0, &pte);
-	/* Hint: Check if the page table entry doesn't exist or is not valid. */
+	pgdir_walk_locked(pgdir, va, 0, &pte);
 	if (pte == NULL || (*pte & PTE_V) == 0) {
 		return NULL;
 	}
 
-	/* Step 2: Get the corresponding Page struct. */
-	/* Hint: Use function `pa2page`, defined in include/pmap.h . */
 	pp = pa2page(PTE_ADDR(*pte));
 	if (ppte) {
 		*ppte = pte;
@@ -273,37 +204,82 @@ struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte) {
 	return pp;
 }
 
-/* Overview:
- *   Decrease the 'pp_ref' value of Page 'pp'.
- *   When there's no references (mapped virtual address) to this page, release it.
- */
-void page_decref(struct Page *pp) {
+static void page_decref_locked(struct Page *pp) {
 	assert(pp->pp_ref > 0);
-
-	/* If 'pp_ref' reaches to 0, free this page. */
 	if (--pp->pp_ref == 0) {
-		page_free(pp);
+		page_free_locked(pp);
 	}
 }
 
-// Overview:
-//   Unmap the physical page at virtual address 'va'.
-void page_remove(Pde *pgdir, u_int asid, u_long va) {
+static void page_remove_locked(Pde *pgdir, u_int asid, u_long va) {
 	Pte *pte;
-
-	/* Step 1: Get the page table entry, and check if the page table entry is valid. */
-	struct Page *pp = page_lookup(pgdir, va, &pte);
+	struct Page *pp = page_lookup_locked(pgdir, va, &pte);
 	if (pp == NULL) {
 		return;
 	}
-
-	/* Step 2: Decrease reference count on 'pp'. */
-	page_decref(pp);
-
-	/* Step 3: Flush TLB. */
+	page_decref_locked(pp);
 	*pte = 0;
 	tlb_invalidate(asid, va);
-	return;
+}
+
+static int page_insert_locked(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) {
+	Pte *pte;
+
+	/* Step 1: Get corresponding page table entry. */
+	pgdir_walk_locked(pgdir, va, 0, &pte);
+
+	if (pte && (*pte & PTE_V)) {
+		if (pa2page(PTE_ADDR(*pte)) != pp) {
+			page_remove_locked(pgdir, asid, va);
+		} else {
+			*pte  = ((*pte) & ~0x3FFUL) | perm | PTE_A | PTE_V;
+			tlb_invalidate(asid, va);
+			return 0;
+		}
+	}
+
+	/* Step 2: Re-get or create the page table entry. */
+	int code = pgdir_walk_locked(pgdir, va, 1, &pte);
+	if (code != 0) return code;
+	/* Step 3: Insert the page to the page table entry with 'perm | PTE_V' and increase its
+	 * 'pp_ref'. */
+	*pte = (page2kva(pp) >> 2) | perm | PTE_V;
+	pp->pp_ref++;
+	/* Step 4: Flush TLB with 'tlb_invalidate' AFTER updating the PTE. */
+	tlb_invalidate(asid, va);
+	return 0;
+}
+
+int page_insert(Pde *pgdir, u_int asid, struct Page *pp, u_long va, u_int perm) {
+	/* Serialize page_insert_locked() using pmap_lock. */
+	/* Exercise EL1.5: Your code here. (1/2) */
+	(void)page_insert_locked;
+	(void)pgdir;
+	(void)asid;
+	(void)pp;
+	(void)va;
+	(void)perm;
+	panic("Exercise EL1.5 (1/2) not implemented");
+	return -E_NO_MEM;
+}
+
+struct Page *page_lookup(Pde *pgdir, u_long va, Pte **ppte) {
+	spin_lock(&pmap_lock);
+	struct Page *pp = page_lookup_locked(pgdir, va, ppte);
+	spin_unlock(&pmap_lock);
+	return pp;
+}
+
+void page_decref(struct Page *pp) {
+	spin_lock(&pmap_lock);
+	page_decref_locked(pp);
+	spin_unlock(&pmap_lock);
+}
+
+void page_remove(Pde *pgdir, u_int asid, u_long va) {
+	spin_lock(&pmap_lock);
+	page_remove_locked(pgdir, asid, va);
+	spin_unlock(&pmap_lock);
 }
 
 
@@ -555,6 +531,12 @@ void riscv_mmu_enable(void) {
 	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
 	pgdir_refresh();
 	printk("Sv32 Virtual-Memory: MMU enabled.\n");
+}
+
+void riscv_mmu_enable_secondary(void) {
+	/* Point this secondary hart's cur_pgdir to shared kpgdir, enable SSTATUS_SUM,
+	 * and activate Sv32 paging via pgdir_refresh(). */
+	/* Exercise EL1.5: Your code here. (2/2) */
 }
 
 void pgdir_refresh(void) {

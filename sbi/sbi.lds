@@ -10,7 +10,7 @@ SECTIONS {
     .rodata : { *(.rodata*) }
     .data : { *(.data*) }
     .bss : { *(.bss*) }
-    . = ALIGN(16);
-    . += 4096;
-    _sbi_stack_top = .;
+    . = ALIGN(4096);
+    _sbi_stacks = .;
+    . += 8 * 4096;
 }
