@@ -6,8 +6,8 @@ include $(user_dir)/include.mk
 USERLIB     := $(addprefix $(user_dir)/, $(USERLIB))
 USERAPPS    := $(addprefix $(user_dir)/, $(USERAPPS))
 
-FSLIB       := fs.o ide.o
-FSIMGFILES  := rootfs/motd rootfs/newmotd $(USERAPPS) $(fs-files)
+FSLIB       := bcache.o ext4.o ide.o
+FSIMGFILES  := $(USERAPPS) $(fs-files)
 
 .PRECIOUS: %.b %.b.c
 %.x: %.b.c
@@ -29,13 +29,17 @@ FSIMGFILES  := rootfs/motd rootfs/newmotd $(USERAPPS) $(fs-files)
 
 .PHONY: all clean image
 
-all: serv.x check.x $(FSLIB)
+all: serv.x $(FSLIB)
 
 clean:
 	rm -rf *~ *.o *.b.c *.b *.x
 
-image: $(tools_dir)/fsformat
+image:
+	rm -rf ../target/rootfs ../target/fs.img
+	mkdir -p ../target/rootfs
+	cp -r rootfs/. ../target/rootfs/
+	for f in $(FSIMGFILES); do \
+		if [ -e "$$f" ]; then cp -r "$$f" ../target/rootfs/; fi; \
+	done
 	dd if=/dev/zero of=../target/fs.img bs=4096 count=4096 2>/dev/null
-	# using awk to remove paths with identical basename from FSIMGFILES
-	$(tools_dir)/fsformat ../target/fs.img \
-		$$(printf '%s\n' $(FSIMGFILES) | awk -F/ '{ ns[$$NF]=$$0 } END { for (n in ns) { print ns[n] } }')
+	/sbin/mkfs.ext4 -q -F -b 4096 -O extent,^has_journal,^metadata_csum,^64bit -d ../target/rootfs ../target/fs.img

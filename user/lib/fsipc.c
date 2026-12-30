@@ -130,6 +130,18 @@ int fsipc_remove(const char *path) {
 	return fsipc(FSREQ_REMOVE, req, 0, 0);
 }
 
+int fsipc_rename(const char *oldpath, const char *newpath) {
+	int olen = strlen(oldpath);
+	int nlen = strlen(newpath);
+	if (olen == 0 || olen >= MAXPATHLEN || nlen == 0 || nlen >= MAXPATHLEN) {
+		return -E_BAD_PATH;
+	}
+	struct Fsreq_rename *req = (struct Fsreq_rename *)fsipcbuf;
+	strcpy(req->req_oldpath, oldpath);
+	strcpy(req->req_newpath, newpath);
+	return fsipc(FSREQ_RENAME, req, 0, 0);
+}
+
 // Overview:
 //  Ask the file server to update the disk by writing any dirty
 //  blocks in the buffer cache.

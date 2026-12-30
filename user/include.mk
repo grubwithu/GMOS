@@ -45,6 +45,7 @@ ifeq ($(call lab-ge,6), true)
 			wc.b \
 			grep.b \
 			testmalloc.b \
+			testext4.b \
 			testpipe.b \
 			testpiperace.b \
 			testptelibrary.b \
