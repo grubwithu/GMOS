@@ -40,7 +40,13 @@ struct Env {
 
 	// EL01 SMP: hartid currently running this env, or -1 if not running
 	int env_cpu;
+
+	// EL02: process exit code and current working directory
+	int env_exit_code;
+	char env_cwd[256];
 };
+
+int env_get_exit_code(u_int envid, int *code);
 
 LIST_HEAD(Env_list, Env);
 TAILQ_HEAD(Env_sched_list, Env);

@@ -27,13 +27,24 @@ ifeq ($(call lab-ge,6), true)
 			testpiperace.x \
 			testptelibrary.x
 
-	USERLIB      += wait.o spawn.o pipe.o
+	USERLIB      += wait.o spawn.o pipe.o malloc.o path.o readline.o
 	USERAPPS     := num.b  \
 			echo.b \
 			halt.b \
 			ls.b \
 			sh.b  \
 			cat.b \
+			ps.b \
+			free.b \
+			mkdir.b \
+			rm.b \
+			touch.b \
+			cp.b \
+			mv.b \
+			head.b \
+			wc.b \
+			grep.b \
+			testmalloc.b \
 			testpipe.b \
 			testpiperace.b \
 			testptelibrary.b \

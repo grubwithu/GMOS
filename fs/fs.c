@@ -682,6 +682,10 @@ int file_create(char *path, struct File **file) {
 
 	strcpy(f->f_name, name);
 	f->f_dir = dir;
+	file_flush(dir);
+	if (dir->f_dir) {
+		file_flush(dir->f_dir);
+	}
 	*file = f;
 	return 0;
 }

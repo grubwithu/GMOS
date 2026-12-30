@@ -15,6 +15,12 @@ struct Dev devcons = {
     .dev_stat = cons_stat,
 };
 
+static int cons_raw_mode = 0;
+
+void cons_set_raw(int raw) {
+	cons_raw_mode = raw;
+}
+
 int iscons(int fdnum) {
 	int r;
 	struct Fd *fd;
@@ -51,6 +57,10 @@ int cons_read(struct Fd *fd, void *vbuf, u_int n, u_int offset) {
 		syscall_yield();
 	}
 
+	/* Only auto-echo input characters when cons_raw_mode == 0 (cooked mode);
+	 * in raw mode (readline_edit), suppress echo so ANSI escape sequences don't corrupt display. */
+	/* Exercise EL2.4: Your code here. (1/2) */
+	(void)cons_raw_mode;
 	if (c != '\r') {
 		debugf("%c", c);
 	} else {

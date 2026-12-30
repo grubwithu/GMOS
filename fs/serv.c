@@ -105,6 +105,9 @@ void serve_open(u_int envid, struct Fsreq_open *rq) {
 				return;
 			}
 			f->f_type = (rq->req_omode & O_MKDIR) ? FTYPE_DIR : FTYPE_REG;
+			if (f->f_dir) {
+				file_flush(f->f_dir);
+			}
 		} else {
 			ipc_send(envid, r, 0, 0);
 			return;

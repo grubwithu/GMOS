@@ -28,6 +28,8 @@ struct Dev devfile = {
 int open(const char *path, int mode) {
 	int r;
 
+	char resolved[MAXPATHLEN];
+	try(resolve_path(path, resolved));
 	// Step 1: Alloc a new 'Fd' using 'fd_alloc' in fd.c.
 	// Hint: return the error code if failed.
 	struct Fd *fd;
@@ -35,7 +37,7 @@ int open(const char *path, int mode) {
 	try(fd_alloc(&fd));
 	// Step 2: Prepare the 'fd' using 'fsipc_open' in fsipc.c.
 	/* Exercise 5.9: Your code here. (2/5) */
-	try(fsipc_open(path, mode, fd));
+	try(fsipc_open(resolved, mode, fd));
 	// Step 3: Set 'va' to the address of the page where the 'fd''s data is cached, using
 	// 'fd2data'. Set 'size' and 'fileid' correctly with the value in 'fd' as a 'Filefd'.
 	char *va;
@@ -244,11 +246,9 @@ int ftruncate(int fdnum, u_int size) {
 // Overview:
 //  Delete a file or directory.
 int remove(const char *path) {
-	// Your code here.
-	// Call fsipc_remove.
-
-	/* Exercise 5.13: Your code here. */
-	return fsipc_remove(path);
+	char resolved[MAXPATHLEN];
+	try(resolve_path(path, resolved));
+	return fsipc_remove(resolved);
 }
 
 // Overview:

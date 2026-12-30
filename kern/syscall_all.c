@@ -496,6 +496,44 @@ int sys_get_page_directory_entry(u_int va) {
 	return val;
 }
 
+void __attribute__((noreturn)) sys_env_exit(int code) {
+	/* Record 'code' into curenv->env_exit_code, print "[%08x] destroying %08x\n",
+	 * and destroy curenv via env_destroy(curenv). */
+	/* Exercise EL2.1: Your code here. (1/3) */
+	(void)code;
+	panic("Exercise EL2.1 (1/3) not implemented");
+}
+
+int sys_get_exit_code(u_int envid, int *out_code) {
+	if (out_code != NULL && is_illegal_va_range((u_long)out_code, sizeof(int))) {
+		return -E_INVAL;
+	}
+	int code = 0;
+	int r = env_get_exit_code(envid, &code);
+	if (r < 0) {
+		return r;
+	}
+	if (out_code != NULL) {
+		*out_code = code;
+	}
+	return 0;
+}
+
+int sys_chdir(const char *path) {
+	/* Step 1: Validate that 'path' is non-NULL and every byte up to '\0' (at most
+	 *         sizeof(curenv->env_cwd) - 1 chars) resides at a legal user VA (is_illegal_va).
+	 * Step 2: Require non-empty absolute path starting with '/' that fits in curenv->env_cwd,
+	 *         then copy it (including '\0') into curenv->env_cwd and return 0.
+	 */
+	/* Exercise EL2.1: Your code here. (2/3) */
+	(void)path;
+	return -E_INVAL;
+}
+
+/*
+ * Additional syscalls for extended labs (EL02 ~ EL05) are registered below.
+ */
+
 void *syscall_table[MAX_SYSNO] = {
     [SYS_putchar] = sys_putchar,
     [SYS_print_cons] = sys_print_cons,
@@ -517,6 +555,9 @@ void *syscall_table[MAX_SYSNO] = {
     [SYS_read_dev] = sys_read_dev,
 	[SYS_get_page_table_entry] = sys_get_page_table_entry,
 	[SYS_get_page_directory_entry] = sys_get_page_directory_entry,
+	[SYS_env_exit] = sys_env_exit,
+	[SYS_get_exit_code] = sys_get_exit_code,
+	[SYS_chdir] = sys_chdir,
 };
 
 /* Overview:

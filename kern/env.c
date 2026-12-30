@@ -24,6 +24,29 @@ static Pde *base_pgdir;
 
 static uint32_t asid_bitmap[NASID / 32] = {0}; // 64
 
+#define EXIT_HIST_SIZE 64
+static struct {
+	u_int env_id;
+	int exit_code;
+} exit_hist[EXIT_HIST_SIZE];
+static u_int exit_hist_idx = 0;
+
+int env_get_exit_code(u_int envid, int *code) {
+	spin_lock(&sched_lock);
+	for (u_int i = 0; i < EXIT_HIST_SIZE; i++) {
+		u_int slot = (exit_hist_idx - 1 - i) % EXIT_HIST_SIZE;
+		if (exit_hist[slot].env_id == envid) {
+			if (code) {
+				*code = exit_hist[slot].exit_code;
+			}
+			spin_unlock(&sched_lock);
+			return 0;
+		}
+	}
+	spin_unlock(&sched_lock);
+	return -E_BAD_ENV;
+}
+
 extern Pde kpgdir[];
 
 
@@ -268,6 +291,13 @@ int env_alloc(struct Env **new, u_int parent_id) {
 	e->env_parent_id = parent_id;
 	e->env_status = ENV_NOT_RUNNABLE;
 	e->env_cpu = -1;
+	e->env_exit_code = 0;
+	if (parent_id != 0 && envs[ENVX(parent_id)].env_id == parent_id &&
+	    envs[ENVX(parent_id)].env_cwd[0] != '\0') {
+		strcpy(e->env_cwd, envs[ENVX(parent_id)].env_cwd);
+	} else {
+		strcpy(e->env_cwd, "/");
+	}
 	e->env_runs = 0;
 	e->env_user_tlb_mod_entry = 0;
 	e->env_ipc_recving = 0;
@@ -427,8 +457,11 @@ void env_free(struct Env *e) {
 	/* Hint: invalidate page directory in TLB */
 	tlb_invalidate(e->env_asid, UVPT + (PDX(UVPT) << PGSHIFT));
 
-	/* Hint: free ASID and return the environment to the free list. */
+	/* Hint: free ASID, record exit status, and return the environment to the free list. */
 	spin_lock(&sched_lock);
+	exit_hist[exit_hist_idx % EXIT_HIST_SIZE].env_id = e->env_id;
+	exit_hist[exit_hist_idx % EXIT_HIST_SIZE].exit_code = e->env_exit_code;
+	exit_hist_idx++;
 	asid_free(e->env_asid);
 	e->env_status = ENV_FREE;
 	LIST_INSERT_HEAD((&env_free_list), (e), env_link);
