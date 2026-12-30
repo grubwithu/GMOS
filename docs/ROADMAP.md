@@ -3,18 +3,19 @@
 本文档记录 GMOS 在完成 BUAA MOS Lab1~Lab6（RISC-V 32 / Sv32 / QEMU virt）后的 5 个 Extra Lab 演进计划。
 
 - **分支约定**：
-  - `master`：保留 Lab6 基线代码与全部文档/实验指导书（`docs/guide/`），供按指导书“古法编程”动手实践；
-  - `feat/el-01` ~ `feat/el-05`：存放各 Extra Lab 的完整可运行参考答案实现。
+  - `master`：保留纯净 Lab6 基线代码与全部文档/实验指导书（`docs/guide/`）；
+  - `el-01` ~ `el-05`：**挖空填空实验起始分支链**（复刻北航 MOS 增量 `git merge` 模式：每个分支提供该实验的头文件/脚手架/测试程序，并将核心机制挖空标记为 `Exercise ELx.y`）；
+  - `feat/el-01` ~ `feat/el-05`：存放各 Extra Lab 的**完整可运行标准答案**。
 
 ## 总体进度
 
-| 编号 | 任务 | 参考答案分支 | 架构设计 | 实验指导书 | 状态 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **EL01** | 多核调度支持（SMP） | `feat/el-01` | [01-smp.md](01-smp.md) | [guide/el01-smp.md](guide/el01-smp.md) | ✅ 已完成 |
-| **EL02** | 更现代化的 Shell 与用户态基础设施 | `feat/el-02` | [02-shell.md](02-shell.md) | [guide/el02-shell.md](guide/el02-shell.md) | ✅ 已完成 |
-| **EL03** | 纯 C ext4 文件系统 | `feat/el-03` | [03-ext4.md](03-ext4.md) | [guide/el03-ext4.md](guide/el03-ext4.md) | ✅ 已完成 |
-| **EL04** | 极简教学级 RV32 `cc` 编译器 | `feat/el-04` | [04-cc.md](04-cc.md) | [guide/el04-cc.md](guide/el04-cc.md) | ✅ 已完成 |
-| **EL05** | 微内核最小网络栈（VirtIO-Net + TCP/IP） | `feat/el-05` | [05-net.md](05-net.md) | [guide/el05-net.md](guide/el05-net.md) | ✅ 已完成 |
+| 编号 | 任务 | 挖空起始分支 | 标准答案分支 | 架构设计 | 实验指导书 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **EL01** | 多核调度支持（SMP） | `el-01` | `feat/el-01` | [01-smp.md](01-smp.md) | [guide/el01-smp.md](guide/el01-smp.md) | ✅ 已完成 |
+| **EL02** | 更现代化的 Shell 与用户态基础设施 | `el-02` | `feat/el-02` | [02-shell.md](02-shell.md) | [guide/el02-shell.md](guide/el02-shell.md) | ✅ 已完成 |
+| **EL03** | 纯 C ext4 文件系统 | `el-03` | `feat/el-03` | [03-ext4.md](03-ext4.md) | [guide/el03-ext4.md](guide/el03-ext4.md) | ✅ 已完成 |
+| **EL04** | 极简教学级 RV32 `cc` 编译器 | `el-04` | `feat/el-04` | [04-cc.md](04-cc.md) | [guide/el04-cc.md](guide/el04-cc.md) | ✅ 已完成 |
+| **EL05** | 微内核最小网络栈（VirtIO-Net + TCP/IP） | `el-05` | `feat/el-05` | [05-net.md](05-net.md) | [guide/el05-net.md](guide/el05-net.md) | ✅ 已完成 |
 
 ---
 

@@ -1,6 +1,7 @@
 # Extra Lab 02：更现代化的 Shell 与用户态基础设施
 
-> **参考答案分支**：`feat/el-02`（基于 `feat/el-01` 开发；建议先按本指导书自行实现，卡壳或验收时可对照 `git diff feat/el-01..feat/el-02`）
+> **挖空起始分支**：`el-02`（完成 EL01 提交后执行 `git merge el-02` 合入本关脚手架，用 `grep -rn "Exercise EL2" kern user` 查看全部 10 处填空）
+> **标准答案分支**：`feat/el-02`（卡壳或验收后可执行 `git diff el-02..feat/el-02 -- kern user` 对照本关填空标准答案）
 
 ---
 
@@ -23,11 +24,7 @@
 
 同时，原版 Lab5 的 `fs_sync()` 只遍历了根目录 `super->s_root` 的直接块，一旦我们在子目录（如 `/work/sub/a.txt`）下创建嵌套文件，调用 `dir_flush` 时如果不递归刷写子目录块，子目录里的文件元数据可能无法完整落盘。
 
-> **Exercise EL2.1** 扩容磁盘镜像并修复嵌套子目录同步
-> 1. 将 `tools/fsformat.c` 中的 `#define NBLOCK 1024` 与 `fs/Makefile` 中 `dd` 的 `count=1024` 统一改为 `4096`（16 MiB）；修改后记得执行一次 `make clean` 让宿主机工具 `tools/fsformat` 重新编译；
-> 2. 检查 `fs/fs.c` 与 `fs/serv.c`：
->    - 在 `fs/fs.c` 中补充递归目录刷盘辅助函数（如 `dir_flush(struct File *dir)`），使 `fs_sync()` 能递归把所有子目录及其中已映射文件的脏块写回磁盘；
->    - 在 `fs/serv.c` 的 `serve_open` 中支持 `O_MKDIR`（创建 `FTYPE_DIR` 目录文件）与 `O_TRUNC`（打开已有普通文件时调用 `file_set_size(f, 0)` 清空内容）。
+在 `el-02` 分支中，`tools/fsformat.c` / `fs/Makefile` 的 16 MiB 扩容与 `fs/fs.c` 的递归子目录刷盘 `dir_flush()` 已作为脚手架配置妥当，你可以直接聚焦于进程退出码、工作目录、动态堆分配器、行编辑器与现代 Shell 执行引擎的实现。
 
 ### 2. 进程退出码与当前工作目录（CWD）
 
@@ -65,14 +62,10 @@ struct Env {
 > **Note EL2.1**
 > 注意 `kern/syscall_all.c` 中 `sys_print_cons(const void *s, u_int num)` 会校验缓冲区地址 `< UTOP`（`0x7F400000`）。由于 `UENVS` 恰好位于 `UTOP` 之上，在用户态编写 `ps` 等工具打印 `envs[i].env_cwd` 时，应先将其拷贝到用户栈上的局部数组再传给 `printf`，否则直接传入 `&envs[i].env_cwd` 会被 `sys_print_cons` 判定为越界返回 `-E_INVAL`！
 
-> **Exercise EL2.2** 在内核与用户库中支持退出码与 CWD
-> 1. 在 `include/env.h` 的 `struct Env` 中添加 `env_exit_code` 与 `env_cwd[256]`；
-> 2. 在 `include/syscall.h`、`kern/syscall_all.c`、`user/include/lib.h`、`user/lib/syscall_lib.c` 中新增三个系统调用：
->    - `SYS_env_exit(int status)`：保存退出码到 `exit_hist` 后销毁当前进程；
->    - `SYS_get_exit_code(u_int envid)`：按完整 `envid` 查询退出码；
->    - `SYS_chdir(const char *path)`：校验路径合法（非空、以 `'/'` 开头、长度 `< 256`）后写入 `curenv->env_cwd`。
-> 3. 修改 `user/lib/libos.c`：让 `libmain` 将 `main(argc, argv)` 的返回值传给 `exit_code(ret)`，从而让所有用户程序的 `return 1;` 都能真实反映为退出码！
-> 4. 修改 `user/lib/wait.c`：新增 `int waitpid(u_int envid, int *status)`，原有的 `wait(envid)` 直接调用 `waitpid(envid, NULL)`。
+> **Exercise EL2.1** 实现进程退出码、工作目录系统调用与 `waitpid`（`kern/syscall_all.c` & `user/lib/wait.c`，共 3 空）
+> 1. **`(1/3)` `sys_env_exit`（`kern/syscall_all.c`）**：将 `code` 存入 `curenv->env_exit_code`，打印 `"[%08x] destroying %08x\n"` 并调用 `env_destroy(curenv)`（`env_free` 会自动将其记入 `exit_hist`）；
+> 2. **`(2/3)` `sys_chdir`（`kern/syscall_all.c`）**：逐字节用 `is_illegal_va` 校验用户传入的 `path` 字符串地址合法性，确认路径非空、以 `'/'` 开头且长度 `< sizeof(curenv->env_cwd)` 后拷贝至 `curenv->env_cwd`；
+> 3. **`(3/3)` `waitpid`（`user/lib/wait.c`）**：轮询 `syscall_yield()` 直至 `envs[ENVX(envid)]` 退出（`env_id != envid || env_status == ENV_FREE`），再通过 `syscall_get_exit_code(envid, &code)` 查回退出码写入 `*status`。
 
 > **Thinking EL2.1**
 > 为什么 `exit_hist` 必须对比完整的 32 位 `env_id`（包含高位的生成号 `asid/generation`），而不能只用低 10 位的槽下标 `ENVX(envid)` 作为索引直接覆盖？
@@ -117,13 +110,9 @@ struct Env {
 3. **释放与前后合并（Coalesce）**：`free(ptr)` 校验魔数防重复释放/野指针后置为空闲；检查 `b->next` 和 `b->prev` 在虚拟地址上是否紧邻且同样空闲，若是则直接合并为一个大块，彻底消除外部碎片；
 4. **`calloc` 与 `realloc`**：`calloc(nmemb, size)` 检查乘法溢出后调用 `malloc` + `memset(..., 0, ...)`；`realloc(ptr, size)` 若原块本身或合并紧邻空闲后继块后已够大则原地调整，否则分配新块、`memcpy` 旧数据并 `free(ptr)`。
 
-> **Exercise EL2.3** 实现 `user/lib/malloc.c` 并编写 `user/testmalloc.c`
-> 1. 新建 `user/lib/malloc.c`（加入 `user/include.mk` 的 `LIBOBJ`），实现 `malloc`、`free`、`calloc`、`realloc`，并在 `user/include/lib.h` 中声明；
-> 2. 新建 `user/testmalloc.c`（加入 `USERAPPS`），覆盖以下四类测试：
->    - 64 次不同大小的小块分配、16 字节对齐校验与魔数读写校验；
->    - 奇偶交错 `free` 触发前向与后向块合并；
->    - 跨多页大块 `calloc(12000, 1)` 与 `realloc(..., 24000)` 数据保持校验；
->    - `fork()` 后子进程修改堆内存、通过 `return 7;` 退出，父进程 `waitpid` 验证收到退出码 `7` 且父进程堆数据未被污染（COW 隔离生效）。
+> **Exercise EL2.2** 实现用户态堆内存分配器 `malloc` 与 `free`（`user/lib/malloc.c`，共 2 空）
+> 1. **`(1/2)` `malloc(size_t size)`**：将大小向上对齐至 16 字节（`ALIGN16`），遍历 `heap_head` 执行 First-Fit 查找（校验 `HDR_MAGIC` 并调用 `split_block` 分割富余尾部）；若无合适空闲块则调用 `heap_grow(need)` 按页扩容后再分割返回；
+> 2. **`(2/2)` `free(void *ptr)`**：校验指针范围、`HDR_MAGIC` 与防重复释放，置 `b->free = 1`，并分别检查 `b->next`（前向合并）与 `b->prev`（后向合并）是否在虚拟地址上紧邻且空闲，合并消除碎片（完成后运行内置的 `testmalloc` 验证！）。
 
 ---
 
@@ -144,10 +133,8 @@ struct Env {
    - 若 `prog` 含 `'/'`（如 `./hello` 或 `/bin/cc`），按 `resolve_path`（以及追加 `.b` 后缀）查找；
    - 若 `prog` 不含 `'/'`（如在 `/work/sub` 子目录下直接敲 `ls`），先尝试当前目录，找不到时**自动回退到根目录 `/prog` 和 `/prog.b`**！这样无论你 `cd` 到哪一层目录，系统的所有命令依然随叫随到。
 
-> **Exercise EL2.4** 实现 `user/lib/path.c` 并接入 `file.c` / `spawn.c`
-> 1. 新建 `user/lib/path.c`（加入 `LIBOBJ`），实现 `resolve_path`、`getcwd`、`chdir`；
-> 2. 修改 `user/lib/file.c` 的 `open`（支持相对路径与 `O_APPEND`）和 `remove`（支持相对路径）；
-> 3. 修改 `user/lib/spawn.c`，支持相对路径程序执行与 `/` 根目录命令自动回退。
+> **Exercise EL2.3** 实现相对路径规范化函数 `resolve_path`（`user/lib/path.c`，共 1 空）
+> 在 `user/lib/path.c` 中补全 `resolve_path(const char *path, char *out)`（`open`、`remove`、`chdir` 与 `spawn` 均已接入该函数）：结合 `env->env_cwd` 按 `'/'` 切分路径分量，跳过空分量与 `"."`，遇到 `".."` 弹出上一级目录（在根 `"/"` 处保持为 `"/"`），输出规范绝对路径。
 
 ---
 
@@ -198,9 +185,9 @@ static void redraw_line(const char *prompt, const char *buf, int len, int pos) {
 - **唯一匹配**：直接补齐剩余字符（非目录时末尾自动补一个空格）；
 - **多个匹配**：自动补齐所有候选的**最长公共前缀（LCP）**；若已无公共前缀可扩展，则换行打印所有候选项并重绘当前输入行！
 
-> **Exercise EL2.5** 实现原始控制台开关与 `user/lib/readline.c`
-> 1. 在 `user/lib/console.c` 中添加 `cons_set_raw(int raw)` 并在 `user/include/lib.h` 暴露；
-> 2. 新建 `user/lib/readline.c`（加入 `LIBOBJ`），实现历史记录管理（`readline_add_history` / `readline_print_history`，自动跳过连续重复命令）与 `readline_edit()`。
+> **Exercise EL2.4** 实现原始控制台回显控制与 ANSI 转义序列行编辑（`user/lib/console.c` & `user/lib/readline.c`，共 2 空）
+> 1. **`(1/2)` `cons_read`（`user/lib/console.c`）**：仅在 `!cons_raw_mode` 时自动回显输入字符，防止原始模式下方向键转义序列污染终端显示；
+> 2. **`(2/2)` `readline_edit`（`user/lib/readline.c`）**：补全 `c == 0x1b`（ESC）分支，解析 `\x1b[A` / `\x1b[B`（上下切换历史记录，首次按上键时把当前草稿存入 `saved_line`）、`\x1b[C` / `\x1b[D`（左右移动光标）以及 `Home` / `End` / `Delete (3~)`。
 
 ---
 
@@ -250,10 +237,11 @@ static void redraw_line(const char *prompt, const char *buf, int len, int pos) {
 | `user/wc.c` | 支持 `-l` / `-w` / `-c`，统计文件或标准输入的行数、词数、字节数及多文件 `total` |
 | `user/grep.c` | 支持 `-i`（忽略大小写）、`-n`（打印行号）、`-v`（反向匹配），无文件参数时过滤标准输入 |
 
-> **Exercise EL2.6** 重构 `user/sh.c` 并实现 10 个核心工具
-> 1. 按上述架构升级 `user/sh.c`，实现彩色工作目录提示符 `\x1b[1;32mgmos\x1b[0m:\x1b[1;34m<cwd>\x1b[0m$ `、`readline_edit` 接入、`sh_completer` 补全、内置命令与短路/管道/追加重定向执行器；
-> 2. 修改 `user/ls.c` 默认列出 `"."`；
-> 3. 实现上表中的 10 个工具并加入 `user/include.mk` 与 `fs/Makefile` 的 `USERAPPS`。
+> **Exercise EL2.5** 实现 Shell 变量/引号展开与 `&&` / `||` 短路惰性求值（`user/sh.c`，共 2 空）
+> 1. **`(1/2)` `expand_word`（`user/sh.c`）**：剥离单/双引号定界符，在非单引号区间内展开 `$?`（`last_status`）、`$$`（`env->env_id`）以及 `$VAR` / `${VAR}`（`var_get`）；
+> 2. **`(2/2)` `eval_line`（`user/sh.c`）**：根据前序连接符 `next_cond`（`TOK_AND` / `TOK_OR`）与 `last_status` 判断当前管道是否短路跳过；仅在真正执行前惰性调用 `expand_pipeline` 并执行 `exec_pipeline(&pl, bg)` 更新 `last_status`，随后推进连接符状态。
+>
+> *注：10 个常用 Unix 命令行工具（`ps`、`free`、`mkdir`、`rm`、`touch`、`cp`、`mv`、`head`、`wc`、`grep`）与 `sh_completer` Tab 补全已在 `el-02` 分支中随附，完成上述填空后即可在终端中畅快体验！*
 
 ---
 
@@ -321,12 +309,11 @@ Pages:        16384        2557       13827
 
 ## EL02.8 任务列表
 
-- [ ] **Exercise EL2.1**：将磁盘镜像扩容至 16 MiB，完善嵌套子目录刷盘与 `O_MKDIR` / `O_TRUNC`
-- [ ] **Exercise EL2.2**：在内核与用户库实现进程退出码（`exit_code` / `waitpid`）与 `env_cwd` / `SYS_chdir`
-- [ ] **Exercise EL2.3**：实现 16 字节对齐双向链表堆分配器 `user/lib/malloc.c` 并通过 `testmalloc`
-- [ ] **Exercise EL2.4**：实现 `resolve_path` / `getcwd` / `chdir` 并接入 `open`、`remove`、`spawn`
-- [ ] **Exercise EL2.5**：实现控制台原始模式开关 `cons_set_raw` 与 ANSI 行编辑器 `user/lib/readline.c`
-- [ ] **Exercise EL2.6**：升级 `user/sh.c` 并实现 `ps`、`free`、`mkdir`、`rm`、`touch`、`cp`、`mv`、`head`、`wc`、`grep`
+- [ ] **Exercise EL2.1**（`kern/syscall_all.c` & `user/lib/wait.c`，`1/3`~`3/3`）：实现 `sys_env_exit`、`sys_chdir` 与 `waitpid`
+- [ ] **Exercise EL2.2**（`user/lib/malloc.c`，`1/2`~`2/2`）：实现 16B 对齐堆分配器 `malloc` 与双向合并 `free`，通过 `testmalloc`
+- [ ] **Exercise EL2.3**（`user/lib/path.c`）：实现相对/绝对路径规范化 `resolve_path`
+- [ ] **Exercise EL2.4**（`user/lib/console.c` & `user/lib/readline.c`，`1/2`~`2/2`）：实现原始模式回显抑制与 ANSI 方向键/历史回溯行编辑
+- [ ] **Exercise EL2.5**（`user/sh.c`，`1/2`~`2/2`）：实现单双引号/`$VAR`/`$?` 展开与 `&&` / `||` 短路惰性执行引擎
 
 ## EL02.9 实验思考
 

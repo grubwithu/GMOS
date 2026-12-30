@@ -2,7 +2,7 @@
 
 Grub's MOS transplanted from MIPS (BUAA MOS) to **RISC-V 32 (`rv32im_zicsr`, Sv32)**, running on QEMU `virt` with OpenSBI and VirtIO-blk.
 
-- **Extra Lab 实验指导书（EL01 ~ EL05）**：[docs/guide/README.md](docs/guide/README.md)（按北航 MOS 实验指导书风格编写，`master` 保持 Lab6 基线供“古法编程”，完整参考答案位于 `feat/el-01` ~ `feat/el-05` 分支）
+- **Extra Lab 实验指导书（EL01 ~ EL05）**：[docs/guide/README.md](docs/guide/README.md)（完全复刻北航 MOS 课程实验体例：`el-01` ~ `el-05` 为**挖空填空起始分支**，支持建分支后一路 `git merge el-02..05` 零冲突增量闯关；`feat/el-01` ~ `feat/el-05` 为**完整标准答案分支**；`master` 保持纯净 Lab6 代码基线）
 - **演进路线与架构设计文档**：[docs/ROADMAP.md](docs/ROADMAP.md)（SMP 多核 / 现代 Shell / ext4 / 极简 RV32 `cc` / 微内核网络栈）
 
 ## 已完成功能

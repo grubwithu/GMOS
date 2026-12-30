@@ -1,6 +1,7 @@
 # Extra Lab 05：微内核最小网络栈（VirtIO-Net + TCP/IP + Socket）
 
-> **参考答案分支**：`feat/el-05`（基于 `feat/el-04` 开发；建议先按本指导书自行实现，卡壳或验收时可对照 `git diff feat/el-04..feat/el-05`）
+> **挖空起始分支**：`el-05`（完成 EL04 提交后执行 `git merge el-05` 合入本关脚手架，用 `grep -rn "Exercise EL5" kern net user` 查看全部 12 处填空）
+> **标准答案分支**：`feat/el-05`（卡壳或验收后可执行 `git diff el-05..feat/el-05 -- kern net user` 对照本关填空标准答案）
 
 ---
 
@@ -80,10 +81,9 @@ VirtIO-MMIO 的中断线是**高电平触发**的——只要用户态驱动还�
 1. 当 Hart 0 正在 `cpu_idle_enter`（**S-mode**，`curenv == NULL`）中执行 `wfi` 时收到 PLIC 中断（`scause = 0x80000009`）：如果 `plic_handle_irq()` 执行完直接 `break` 走 `RESTORE_SOME`，由于 `RESTORE_SOME` 会无条件清除 `SSTATUS_SPP` 返回 **U-mode**，CPU 会以 U-mode 权限跳回内核的 `cpu_idle_enter` 指令地址，瞬间触发 `Instruction Page Fault (0xc)`！正确做法是在 `case 0x9:` 末尾加上 **`if (curenv == NULL) schedule(0);`**——不仅避免了向 S-mode 错用 `RESTORE_SOME`，还能让空闲的 Hart 0 零延迟立刻切入刚刚被唤醒的 `net_serv`！
 2. 为了在用户态精准测量微秒级 `ping` RTT，需要在 `trap_begin()` 中执行 **`csrw scounteren, 0x7`**，授权 U-mode 读取 `rdtime / rdtimeh`（10 MHz 时钟除以 10 即为精确微秒数）。
 
-> **Exercise EL5.1** 实现内核 PLIC 驱动与 `sys_ipc_recv_timeout`
-> 1. 在 `include/error.h` 新增 `E_INTR (14)`、`E_TIMEOUT (15)`；在 `include/mmu.h` 定义 `PHY_PLIC_BEGIN` / `VIR_PLIC_BEGIN`；在 `include/env.h` 的 `struct Env` 末尾增加 `env_ipc_timeout` 与 `env_irq`（若已完成 EL04，同步更新 `user/cc.c` 与 `user/cc/runtime.h` 中的 `sizeof(struct Env)` 为 `508`）；
-> 2. 新建 `include/plic.h` 与 `kern/plic.c`（加入 `kern/include.mk`），实现 `plic_init`、`plic_register_env`、`plic_unregister_env`、`plic_unmask_for_env`、`plic_consume_pending`、`plic_handle_irq`；
-> 3. 更新 `kern/pmap.c`、`kern/env.c`、`kern/kclock.c`、`kern/traps.c`、`kern/syscall_all.c`（实现 `sys_irq_register`、`sys_ipc_recv_timeout` 与 Hart 0 时钟触发的 `ipc_tick_timeouts`），并在 `init/init.c` 中调用 `plic_init()` 与 `ENV_CREATE(net_serv)`。
+> **Exercise EL5.1** 实现 PLIC 防中断风暴处理与 `sys_ipc_recv_timeout`（`kern/plic.c` & `kern/syscall_all.c`，共 2 空）
+> 1. **`(1/2)` `plic_handle_irq`（`kern/plic.c`）**：针对电平触发的 VirtIO-MMIO 中断，**先**清除 `PLIC_ENABLE_S0` 中的 `(1U << irq)` 屏蔽该中断源，**再**写 `PLIC_CLAIM_S0 = irq` 完成 Claim；随后在 `sched_lock` 下检查绑定的 `irq_owner[irq]`，若正阻塞在 `env_ipc_recving` 则置返回值 `regs[10] = -E_INTR` 立即唤醒插入队首，否则置 `irq_pending[irq] = 1`；
+> 2. **`(2/2)` `sys_ipc_recv_timeout`（`kern/syscall_all.c`）**：若当前进程绑定了 `env_irq`，先调用 `plic_unmask_for_env` 重开中断并检查 `plic_consume_pending`（有挂起则直接返回 `-E_INTR`）；保存 `e->env_tf` 后在 `sched_lock` 下再次检查挂起中断，若无则设置 `env_ipc_dstva`、`env_ipc_recving = 1`、`env_ipc_timeout = timeout_ticks`、切回 `kpgdir` 并调用 `schedule(1)`。
 
 ---
 
@@ -105,8 +105,9 @@ VirtIO-MMIO 的中断线是**高电平触发**的——只要用户态驱动还�
 3. 建立 `Queue 0 (RX)` 和 `Queue 1 (TX)`（各 `16` 个描述符，每槽 `2048` 字节，每页恰好放 2 槽绝不跨物理页边界）：将 16 个 RX 槽全部置 `VRING_DESC_F_WRITE` 预先投递进 `rx_avail`；
 4. 调用 `syscall_irq_register(irq)` 并写 `QUEUE_NOTIFY = 0` 启动收包！
 
-> **Exercise EL5.2** 实现 `net/Makefile`、`net/pktbuf.c` 与 `net/virtio_net.c`
-> 创建 `net/` 目录，参照 `fs/Makefile` 编写生成 `net/serv.x` 的 `net/Makefile`（并在根 `Makefile` 中将 `net` 加入 `user_modules`），实现 `pktbuf.c` 与 `virtio_net.c`。
+> **Exercise EL5.2** 实现零拷贝 `PktBuf` 游标原语与 VirtIO-Net RX 收包环（`net/pktbuf.c` & `net/virtio_net.c`，共 2 空）
+> 1. **`(1/2)` `pkt_push` & `pkt_pull`（`net/pktbuf.c`）**：实现前置空间压头 `pkt_push`（校验 Headroom 下溢后前移 `data`、增加 `len`）与剥头 `pkt_pull`（后移 `data`、减小 `len` 并返回原首地址）；
+> 2. **`(2/2)` `virtio_net_poll_rx`（`net/virtio_net.c`）**：读取并向 `VIRTIO_MMIO_INTERRUPT_ACK` 写确认拉低中断线，循环排空 `rx_used` 环：剥去 12 字节 `struct virtio_net_hdr_v1` 将以太网帧拷入新 `PktBuf` 送入 `eth_input(pkt)`，再把描述符重新挂回 `rx_avail` 并写 `VIRTIO_MMIO_QUEUE_NOTIFY = 0` 通知网卡。
 
 ---
 
@@ -122,10 +123,13 @@ VirtIO-MMIO 的中断线是**高电平触发**的——只要用户态驱动还�
    - 当 `ip_output()` 发送目标为 `127.0.0.0/8` 或本机 IP `10.0.2.15` 时，直接挂入内存 `loopback` 队列由主循环排空回调 `ip_input()`，使本机内部 Client ↔ Server 通信零延迟互通；
    - 发送外部包时，若下一跳 IP 尚未在 ARP 表中解析，**绝不能在 `arp_output_ip()` 里死循环等待 ARP Reply**！应当创建 `ARP_PENDING` 表项，把待发 `PktBuf` 挂到该表项的 `pending_head` 链表上，发出一帧广播 ARP Request 后立即返回主循环；待 `arp_input()` 收到 ARP Reply 调用 `arp_learn()` 时，自动遍历 `pending_head` 把挂起的 IP 包全部封装发出！
 
-> **Exercise EL5.3** 实现 `eth.c`、`arp.c`、`ip.c` 与 `icmp.c`
-> 1. 实现 `eth_input / eth_output` 与 16 槽带待发队列及定时重试/老化的 `arp.c`；
-> 2. 实现 `ip_input / ip_output / ip_drain_loopback`；
-> 3. 实现 `icmp.c`：自动响应外部 `ICMP_ECHO_REQUEST`，并通过延迟等待槽服务 `NETREQ_PING` 请求，利用 `net_time_usec()` 计算微秒级往返时延 `rtt_usec`。
+> **Exercise EL5.3** 实现非阻塞 ARP 待发挂起队列与唤醒刷包（`net/arp.c`，共 2 空）
+> 1. **`(1/2)` `arp_learn`**：记录对端 MAC 并置 `ARP_RESOLVED`，随后遍历排空该表项 `pending_head` 上挂起的全部待发 IP 包，逐一调用 `eth_output(p, e->mac, ETH_TYPE_IP)` 发出；
+> 2. **`(2/2)` `arp_output_ip`**：若目标 IP 已 `ARP_RESOLVED` 则直接 `eth_output`；若未命中则分配 `ARP_PENDING` 表项并广播一帧 `send_arp_request(next_hop_ip)`，将当前 `pkt` 挂入 `e->pending_head / pending_tail`（满 8 包时丢弃最老包防耗尽缓冲池）后立即非阻塞返回。
+
+> **Exercise EL5.4** 实现 IPv4 尾部裁剪分用与 ICMP Ping 延迟唤醒（`net/ip.c` & `net/icmp.c`，共 2 空）
+> 1. **`(1/2)` `ip_input`（`net/ip.c`）**：执行 `pkt->len = tot_len` 裁掉以太网最小帧补零，校验 `inet_cksum(iph, ihl) == 0`、丢弃分片包并确认目标 IP 属于本机/环回/广播，调用 `pkt_pull(pkt, ihl)` 剥去 IP 头后按 `proto` 分发给 `icmp_input`、`udp_input` 或 `tcp_input`；
+> 2. **`(2/2)` `icmp_input`（`net/icmp.c`）**：收到 `ICMP_ECHO_REQUEST` 时构造 `ICMP_ECHO_REPLY` 原路回包；收到 `ICMP_ECHO_REPLY` 时匹配 `ping_waiters[]` 中的 `(id, seq)`，用 `net_time_usec() - w->sent_usec` 算出微秒 RTT 填入 `net_waiter_page(w->wait_slot)`，调用 `net_wake_waiter(ws, 0)` 唤醒阻塞的 `ping` 进程！
 
 ---
 
@@ -156,16 +160,13 @@ VirtIO-MMIO 的中断线是**高电平触发**的——只要用户态驱动还�
 
 在 `user/include/fd.h` 定义 `struct Sockfd`，在 `user/lib/fd.c` 的 `devtab[]` 中注册 `devsock`（`dev_id = 's'`）。从此以后，一个 TCP 连接在 GMOS 用户程序眼里就是一个普通的 `int fd`——直接对其调用 `read(fd, ...)`、`write(fd, ...)`、`close(fd)`、`dup(fd, 1)` 全部天然生效！
 
-> **Exercise EL5.4** 实现 UDP/TCP、`net_serv`、`devsock` 与 6 个网络应用
-> 1. 实现 `net/udp.c`、`net/tcp.c` 与主事件循环 `net/serv.c`；
-> 2. 实现 `user/include/netreq.h`、`user/include/socket.h`、`user/lib/sock.c` 并在 `user/lib/fd.c` 注册 `devsock`；
-> 3. 实现 6 个用户态网络程序并加入 `user/include.mk`：
->    - `user/ifconfig.c`：展示网卡 MAC、IRQ、IP 配置、收发统计与 `PktBuf` 空闲水位；
->    - `user/ping.c`：发送 ICMP Echo Request 并打印微秒精度 RTT 与丢包率；
->    - `user/dns.c`：基于 UDP Socket 向 `10.0.2.3:53` 发送 RFC 1035 DNS A 记录查询并解析压缩域名指针；
->    - `user/httpget.c`：基于 TCP Socket 发送 `HTTP/1.0 GET` 请求并将响应体输出到标准输出；
->    - `user/httpd.c`：监听 TCP `80` 端口，将 ext4 文件系统中的文件或目录列表作为 HTTP 响应返回；
->    - `user/testnet.c`：自动化全栈测试（接口检查 → SLIRP `10.0.2.2` Ping → UDP 回显 → TCP 6000B 多段流与 FIN EOF → `PktBuf 128/128` 零泄漏断言）。
+> **Exercise EL5.5** 实现 TCP 三次握手核心状态转移（`net/tcp.c`，共 2 空）
+> 1. **`(1/2)` `tcp_input` 的 `TCPS_LISTEN` 分支**：收到合法 `SYN` 包时分配空闲子 TCB 置为 `TCPS_SYN_RCVD`，记录 `parent_idx = match` 与四元组，`rcv_nxt = seq + 1`，生成初始序号 `snd_una = next_iss()`（`snd_nxt = snd_una + 1`），调用 `tcp_arm_inflight` 发送 `TCP_SYN | TCP_ACK`；
+> 2. **`(2/2)` `tcp_input` 的 `TCPS_SYN_SENT` 分支**：客户端收到匹配的 `SYN|ACK`（`ack == t->snd_nxt`）时，推进 `snd_una` / `rcv_nxt`，切换至 `TCPS_ESTABLISHED`，发送 `TCP_ACK`，并通过 `net_wake_waiter(ws, 0)` 唤醒阻塞在 `connect()` 的客户端！
+
+> **Exercise EL5.6** 实现 `devsock` 的 `sock_read` 与 `sock_write`（`user/lib/sock.c`，共 2 空）
+> 1. **`(1/2)` `sock_read`**：将单次读取长度限制在 `NET_MAX_PAYLOAD` 内，在共享页 `netipcbuf` 中填好 `struct Netreq_io` 并调用 `netipc(NETREQ_RECV)`，将收到的字节拷入用户 `buf`；
+> 2. **`(2/2)` `sock_write`**：按最多 `NET_MAX_PAYLOAD` 分片循环通过 `NETREQ_SEND` 发送数据（`SOCK_DGRAM` 单次只发一包）。完成后在 4 核 QEMU 中运行 `ifconfig`、`ping`、`testnet` 及 `httpd + httpget + cc` 终极联动验收！
 
 > **Thinking EL5.1**
 > 1. 在 `sock_close(struct Fd *fd)` 中，为什么要先判断 `if (pageref(fd) <= 1)` 才向 `net_serv` 发送 `NETREQ_CLOSE`？如果父进程 `accept()` 得到连接 `cfd` 后 `fork()` 出子进程处理请求，父进程随手 `close(cfd)` 时若不检查 `pageref(fd)` 会发生什么？
@@ -233,10 +234,12 @@ make run SMP=4
 
 ## EL05.8 任务列表
 
-- [ ] **Exercise EL5.1**：实现内核 PLIC 中断驱动（防电平中断风暴）、`scounteren` 授权与 `sys_ipc_recv_timeout`
-- [ ] **Exercise EL5.2**：实现零拷贝 `PktBuf` 缓冲池与 VirtIO-Net v2（`VIRTIO_F_VERSION_1` 12B 头）双队列驱动
-- [ ] **Exercise EL5.3**：实现 Ethernet II、非阻塞挂起队列 ARP、IPv4（含环回与长度裁剪）与 ICMP Ping
-- [ ] **Exercise EL5.4**：实现 UDP、可靠 TCP 状态机、延迟 IPC 回复 `net_serv`、`devsock` 及 `ifconfig / ping / dns / httpget / httpd / testnet`
+- [ ] **Exercise EL5.1**（`kern/plic.c` & `kern/syscall_all.c`，`1/2`~`2/2`）：补全 PLIC 防电平中断风暴 `plic_handle_irq` 与 `sys_ipc_recv_timeout`
+- [ ] **Exercise EL5.2**（`net/pktbuf.c` & `net/virtio_net.c`，`1/2`~`2/2`）：补全 `pkt_push / pkt_pull` 与 VirtIO-Net v2 `virtio_net_poll_rx`
+- [ ] **Exercise EL5.3**（`net/arp.c`，`1/2`~`2/2`）：实现非阻塞 ARP 挂起队列 `arp_output_ip` 与解析刷包 `arp_learn`
+- [ ] **Exercise EL5.4**（`net/ip.c` & `net/icmp.c`，`1/2`~`2/2`）：实现 IPv4 尾部裁剪分用 `ip_input` 与 ICMP Echo/Ping 延迟唤醒 `icmp_input`
+- [ ] **Exercise EL5.5**（`net/tcp.c`，`1/2`~`2/2`）：补全 TCP 被动/主动三次握手状态转移
+- [ ] **Exercise EL5.6**（`user/lib/sock.c`，`1/2`~`2/2`）：补全 `devsock` 的 `sock_read / sock_write`，通过 `testnet` 与五实验大满贯联动验收
 
 ## EL05.9 实验思考
 

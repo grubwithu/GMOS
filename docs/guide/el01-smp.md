@@ -1,6 +1,7 @@
 # Extra Lab 01：多核调度支持（SMP）
 
-> **参考答案分支**：`feat/el-01`（建议先自己按本指导书从 `master` 动手实现，卡壳或验收后再对照 `git diff master..feat/el-01`）
+> **挖空起始分支**：`el-01`（执行 `git checkout -b my-gmos el-01` 开始实验，用 `grep -rn "Exercise EL1" sbi init include kern` 查看全部 17 处填空）
+> **标准答案分支**：`feat/el-01`（卡壳或验收后可执行 `git diff el-01..feat/el-01` 对照全部填空标准答案）
 
 ---
 
@@ -72,15 +73,10 @@ _sbi_start                                  _sbi_start
 
 这样设计的好处是：你的内核代码既能在内置的 `sbi/sbi.S` 上跑，也能无缝运行在官方 OpenSBI 上！
 
-> **Exercise EL1.1** 升级工具链、SBI 固件与启动配置
-> 1. 修改 `include.mk`，将 `-march=rv32im_zicsr` 升级为 `-march=rv32ima_zicsr`；
-> 2. 修改 `Makefile`，增加 `SMP ?= 2`，并在 `qemu_common_flags` 中加入 `-smp $(SMP)`；
-> 3. 修改 `include/drivers/dev_sbi.h`，补充 `SBI_ECALL_EXT` 宏与 `SBI_HART_START(hartid, addr, opaque)`；
-> 4. 修改 `sbi/sbi.lds` 与 `sbi/sbi.S`：
->    - 为最多 8 个核心分配各自的 4 KiB M 态异常栈 `_sbi_stacks`；
->    - 修改 `sbi_set_timer` 按 `mhartid` 计算对应的 `CLINT mtimecmp`；
->    - 让非 0 号核在完成 CSR/PMP 初始化并设置 `sbi_hart_online[mhartid] = 1` 后进入 `secondary_wait` 等待；
->    - 实现 `sbi_hsm`（`EID=0x48534D, FID=0`），通过写 `sbi_hart_opaque` / `sbi_hart_start_addr` 并触发目标核 CLINT MSIP 唤醒从核。
+> **Exercise EL1.1** 补全多核 SBI 每核定时器与 HSM 唤醒（`sbi/sbi.S`，共 2 空）
+> 在 `el-01` 分支的 `sbi/sbi.S` 中找到 `Exercise EL1.1` 标记（工具链 `-march=rv32ima_zicsr`、QEMU `-smp` 与 `dev_sbi.h` 脚手架已就绪）：
+> 1. **`(1/2)` `sbi_set_timer`**：读取 `mhartid` 计算当前核专属的 `CLINT mtimecmp` 地址 `0x02004000 + (mhartid << 3)`，按先写高字 `-1`、再写低字 `a0`、最后写高字 `a1` 的防毛刺顺序写入 64 位比较值；
+> 2. **`(2/2)` `sbi_hsm`**：将 `a2` 写入 `sbi_hart_opaque[a0]`，插入 `fence rw, rw`，将 `a1` 发布到 `sbi_hart_start_addr[a0]`，再次 `fence rw, rw`，向目标核 `CLINT MSIP`（`0x02000000 + a0 * 4`）写 `1` 唤醒从核，并在异常栈 `16(sp)` / `20(sp)` 写入返回值 `0` 后跳转 `trap_exit`。
 
 > **Thinking EL1.1**
 > 在 `sbi_hsm` 中写入 `sbi_hart_opaque[h]` 和 `sbi_hart_start_addr[h]` 之间为什么要插入 `fence rw, rw`？如果颠倒这两个写入顺序，从核刚被唤醒时可能发生什么现象？
@@ -147,13 +143,14 @@ struct Cpu {
 - 清除 `sstatus.SPP`（确保 `sret` 回到 U 态）；
 - 恢复 `x31..x3`、`x1`，**最后一条指令执行 `lw x2, TF_REG2(sp)` 恢复用户 `sp`**，紧接着 `sret`！
 
-> **Exercise EL1.2** 实现每核结构与多核启动入口
-> 1. 新增 `include/cpu.h` 与 `kern/cpu.c`（加入 `kern/include.mk`），定义 `cpus[NCPU]`、`kstacks[NCPU][KSTACK_SIZE]`（16 KiB 对齐）以及 `this_cpu()`、`cpuid()`、`smp_start_secondary_harts()`；建议用 `_Static_assert` 校验 `sizeof(struct Cpu) == 32` 与字段偏移；
-> 2. 修改 `init/start.S`，实现 `_start` 与 `_start_secondary`：根据 SBI 传入的 `a0`（`hartid`）初始化 `tp`、`sp`、`*(stack_top - 4) = tp`、`sscratch = 0`，分别跳转到 `riscv_init(a0)` 和 `riscv_secondary_init(a0)`。
+> **Exercise EL1.2** 补全从核汇编启动入口 `_start_secondary`（`init/start.S`，共 1 空）
+> 参照 `init/start.S` 上方已给出的主核 `_start` 实现 `_start_secondary`：根据 SBI HSM 传入的 `a0`（`hartid`）计算 `tp = &cpus[a0]` 并写入 `CPU_HARTID(tp)`，定位该核的 16 KiB 内核栈顶 `kstacks + (a0 + 1) * KSTACK_SIZE`，在 `-4(stack_top)` 存入 `tp` 供 `SAVE_ALL` 恢复，设置 `sp = stack_top - 16` 并存入 `CPU_KSTACK_TOP(tp)`，清零 `sscratch = 0`，最后跳转到 `riscv_secondary_init`。
 
-> **Exercise EL1.3** 改造 `SAVE_ALL`、`RESTORE_SOME` 与 `kern/exec.S`
-> 1. 按上述 `sscratch` 约定重写 `include/stackframe.h` 中的 `SAVE_ALL` 和 `RESTORE_SOME`；
-> 2. 在 `kern/exec.S` 中精简 `exception_handlers` / `env_pop_tf`，并新增 `cpu_idle_enter(u_long kstack_top)`：重置 `sp` 为 `kstack_top`、`sscratch = 0`、开启 `sstatus.SIE` 后循环执行 `wfi`。
+> **Exercise EL1.3** 补全 `sscratch` 双态切栈、`tp` 恢复与每核空转（`include/stackframe.h` & `kern/exec.S`，共 4 空）
+> 1. **`(1/4)` `SAVE_ALL` 顶部（`include/stackframe.h`）**：用 `csrrw sp, sscratch, sp` 交换栈指针；若交换后 `sp == 0`（说明陷入前已在 S-mode），再换回原内核 `sp`；
+> 2. **`(2/4)` `SAVE_ALL` 中部（`include/stackframe.h`）**：执行 `csrw sscratch, zero` 标记已进入 S-mode，并从 `(sp & ~(KSTACK_SIZE - 1)) + KSTACK_SIZE - 4` 读出当前核的 `tp`；
+> 3. **`(3/4)` `RESTORE_SOME`（`include/stackframe.h`）**：返回 U-mode 前将 `CPU_KSTACK_TOP(tp)` 装填回 `sscratch`；
+> 4. **`(4/4)` `cpu_idle_enter`（`kern/exec.S`）**：重置 `sp` 为参数 `a0`（`kstack_top`）、置 `sscratch = 0`、置位 `sstatus.SIE` 开启中断，然后循环执行 `wfi`。
 
 > **Thinking EL1.2**
 > 1. 为什么在 `RESTORE_SOME` 里必须把 `lw x2, TF_REG2(sp)` 放在所有 `lw` 指令的最后？RISC-V 的 `lw x2, offset(x2)` 会不会有自覆盖的风险？
@@ -179,10 +176,9 @@ sched_lock  ──►  pmap_lock  ──►  console_lock
 ```
 任何代码路径都只允许按从左到右的顺序嵌套加锁，绝不允许反向获取。
 
-> **Exercise EL1.4** 实现自旋锁与 `push_off / pop_off`
-> 1. 在 `kern/cpu.c` 中实现 `push_off()` 与 `pop_off()`；
-> 2. 新增 `include/spinlock.h` 与 `kern/spinlock.c`（加入 `kern/include.mk`），实现 `spin_init`、`spin_lock`、`spin_unlock`、`spin_holding`，并定义全局三把锁：`sched_lock`、`pmap_lock`、`console_lock`；
-> 3. 检查 `kern/kclock.c`：去掉 `clock_set_next_event()` 中手动 `csrrs sstatus, SSTATUS_SIE` 的代码（避免在中断处理或持锁期间提前打开中断；U 态靠 `sret` 的 `SPIE` 恢复中断，S 态空转靠 `cpu_idle_enter` 打开中断）。
+> **Exercise EL1.4** 实现关中断嵌套与自旋锁（`kern/cpu.c` & `kern/spinlock.c`，共 4 空）
+> 1. **`(1/4)` & `(2/4)`（`kern/cpu.c`）**：实现 `push_off()` 与 `pop_off()`，维护当前核的 `ncli` 与 `intena`；
+> 2. **`(3/4)` & `(4/4)`（`kern/spinlock.c`）**：实现 `spin_lock()`（先 `push_off`、防重入 `panic`、`__sync_lock_test_and_set` 抢锁、内存屏障、记录 `lk->cpu`）与 `spin_unlock()`（校验持锁、重置 `lk->cpu = -1`、`__sync_lock_release` 放锁、最后 `pop_off`）。
 
 > **Thinking EL1.3**
 > 为什么 `push_off()` 必须使用嵌套计数器 `ncli`，而不是简单地在 `spin_lock` 里关中断、`spin_unlock` 里无条件开中断？请举一个 GMOS 中同时持有两把锁的具体调用场景。
@@ -208,15 +204,14 @@ sched_lock  ──►  pmap_lock  ──►  console_lock
 3. **`sys_ipc_try_send()` 必须先 `page_insert()`，再把目标进程插入 `env_sched_list`**
    原单核代码先设置 `e->env_status = ENV_RUNNABLE` 并插入调度队列，最后才做 `page_insert`。多核下另一颗核可能在 `page_insert` 完成前就把 `e` 调度起来访问尚未映射的 IPC 页面！必须在持有 `sched_lock` 期间先完成 `page_insert`（满足 `sched_lock → pmap_lock` 锁序），最后再唤醒目标进程。
 
-> **Exercise EL1.5** 改造 `kern/pmap.c`、`kern/printk.c` 与 `kern/panic.c`
-> 1. 用 `pmap_lock` + 内部 `*_locked` 函数改造 `kern/pmap.c`，并实现 `riscv_mmu_enable_secondary()`；
-> 2. 用 `console_lock` 保护 `kern/printk.c` 的 `printk` 与 `kern/syscall_all.c` 的串口系统调用；
-> 3. 更新 `kern/panic.c`，适配 per-CPU 的 `curenv` / `cur_pgdir` 并打印当前 `hart` 号。
+> **Exercise EL1.5** 补全物理内存页映射加锁与从核 MMU 激活（`kern/pmap.c`，共 2 空）
+> 1. **`(1/2)` `page_insert()`**：参照 `page_alloc` / `page_free`，用 `pmap_lock` 保护内部 `page_insert_locked()` 调用；
+> 2. **`(2/2)` `riscv_mmu_enable_secondary()`**：将从核的 `cur_pgdir` 指向共享的 `kpgdir`，置位 `sstatus` 的 `SSTATUS_SUM`，并调用 `pgdir_refresh()` 开启 Sv32 分页。
 
-> **Exercise EL1.6** 改造 `kern/env.c` 与 `kern/syscall_all.c`
-> 1. 在 `struct Env` 中新增 `int env_cpu;`（未运行时为 `-1`，运行时为所在 `hartid`），将 `curenv` 改为 per-CPU 宏，并用 `this_cpu()->tf_temp` 替换全局 `_tf_temp`；
-> 2. 用 `sched_lock` 保护 `env_alloc`、`env_create`、`env_free`、`sys_set_env_status`、`sys_ipc_recv`、`sys_ipc_try_send`，并按上述要求修复三个并发竞态；
-> 3. 用 `pmap_lock` 保护 `sys_get_page_table_entry` 与 `sys_get_page_directory_entry`。
+> **Exercise EL1.6** 消除 `env_free` 与跨核 IPC 的三处并发竞态（`kern/env.c` & `kern/syscall_all.c`，共 3 空）
+> 1. **`(1/3)` `env_free()`（`kern/env.c`）**：在 `sched_lock` 下等待目标进程离开其它核心、将其移出 `env_sched_list`；若销毁的是 `curenv` 自身，必须在释放锁与销毁页目录前先置 `curenv = NULL; cur_pgdir = kpgdir; pgdir_refresh();`！
+> 2. **`(2/3)` `sys_ipc_recv()`（`kern/syscall_all.c`）**：先将 `*this_cpu()->tf_temp`（且 `regs[10] = 0`）保存到 `e->env_tf`，再加 `sched_lock` 发布 `env_ipc_recving = 1`、置 `ENV_NOT_RUNNABLE` / `env_cpu = -1`、切回 `kpgdir`，解锁后调用 `schedule(1)`；
+> 3. **`(3/3)` `sys_ipc_try_send()`（`kern/syscall_all.c`）**：在 `sched_lock` 下校验接收状态后，**先**完成 `srcva != 0` 时的 `page_lookup` + `page_insert` 物理页映射，**最后**再填写 `env_ipc_*` 并将接收方置为 `ENV_RUNNABLE` 插入 `env_sched_list`。
 
 > **Thinking EL1.4**
 > 在 `sys_ipc_try_send` 中，如果发送方（Hart 0）把一个物理页映射到了接收方（即将被 Hart 1 调度）的 `e->env_ipc_dstva`，Hart 1 上会不会残留旧的 TLB 条目？请结合 `env_run()` 与 `pgdir_refresh()` 的实现说明原因。
@@ -255,17 +250,10 @@ spin_lock(&sched_lock)
         → unlock → env_run(e)
 ```
 
-> **Exercise EL1.7** 实现多核调度器与启动流程
-> 1. 重写 `kern/sched.c` 中的 `schedule(int yield)`，用 `sched_lock` 和 `env_cpu` 维护上述不变式，队列为空时调用 `cpu_idle_enter(cpu->kstack_top)`；
-> 2. 修改 `init/init.c`：
->    - `riscv_init(u_int hartid)` 在 `printLogo()` 后调用 `smp_start_secondary_harts()`、`clock_init()`、`schedule(0)`；
->    - 实现 `riscv_secondary_init(u_int hartid)`：调用 `riscv_mmu_enable_secondary()`、`trap_begin()`、`clock_init()`、打印上线日志、原子递增 `ncpu_online`，然后进入 `schedule(0)`。
-
-> **Exercise EL1.8** 编写多核验证程序 `user/testsmp.c`
-> 在 `user/testsmp.c` 中（并加入 `user/include.mk` 的 `USERAPPS`）：
-> 1. 分配一页 `PTE_LIBRARY` 共享统计页；
-> 2. `fork` 出 4 个工作子进程并发执行计算任务，周期性记录各自运行所在的 `env->env_cpu` 位掩码（`hart_mask`）并用 `__sync_fetch_and_add` 累加共享原子计数器；
-> 3. 父进程 `wait` 全部子进程，校验每个子进程的计算结果与共享原子计数完全正确，并打印活跃的 `hart_mask`。
+> **Exercise EL1.7** 实现多核时间片轮转调度器（`kern/sched.c`，共 1 空）
+> 完成 `kern/sched.c` 中的 `schedule(int yield)`：在 `sched_lock` 保护下扣减 `cpu->sched_cnt`、维护 `e in env_sched_list <==> ENV_RUNNABLE && env_cpu == -1` 不变式；当就绪队列为空时切回 `kpgdir`、释放 `sched_lock` 并调用 `cpu_idle_enter(cpu->kstack_top)` 进入低功耗等待。
+>
+> *注：多核并行测试程序 `user/testsmp.c` 已随 `el-01` 分支提供，完成以上 7 组填空后可直接编译运行 `testsmp` 检验你的多核内核！*
 
 > **Thinking EL1.5**
 > 1. 在多核下运行 `user_fstest`（仅创建 `fstest` + `fs_serv`）与单核下有什么行为差异？提示：以前 `fstest` 退出后 `env_sched_list` 为空会触发 `panic`，现在呢？
@@ -323,14 +311,13 @@ testsmp passed!
 
 ## EL01.9 任务列表
 
-- [ ] **Exercise EL1.1**：升级 `rv32ima_zicsr`、QEMU `-smp` 与多核 SBI HSM / 每核 CLINT 定时器
-- [ ] **Exercise EL1.2**：实现 `struct Cpu`、每核内核栈与 `start.S` 双入口
-- [ ] **Exercise EL1.3**：按 `sscratch` 约定重写 `SAVE_ALL`、`RESTORE_SOME` 与 `cpu_idle_enter`
-- [ ] **Exercise EL1.4**：实现 `push_off / pop_off` 与自旋锁（`sched_lock` / `pmap_lock` / `console_lock`）
-- [ ] **Exercise EL1.5**：为 `pmap.c`、`printk.c`、`panic.c` 补齐并发保护
-- [ ] **Exercise EL1.6**：改造 `env.c` 与 `syscall_all.c`，消除 `env_free` / IPC 并发竞态
-- [ ] **Exercise EL1.7**：实现多核 `schedule()` 与 `init.c` 多核启动流
-- [ ] **Exercise EL1.8**：编写并运行 `user/testsmp.c`，通过 `-smp 1 / 2 / 4` 全量回归测试
+- [ ] **Exercise EL1.1**（`sbi/sbi.S`，`1/2`~`2/2`）：补全每核 `CLINT mtimecmp` 定时器与 SBI HSM `hart_start` 唤醒
+- [ ] **Exercise EL1.2**（`init/start.S`）：补全从核启动入口 `_start_secondary`
+- [ ] **Exercise EL1.3**（`include/stackframe.h` & `kern/exec.S`，`1/4`~`4/4`）：补全 `SAVE_ALL`、`RESTORE_SOME` 与 `cpu_idle_enter`
+- [ ] **Exercise EL1.4**（`kern/cpu.c` & `kern/spinlock.c`，`1/4`~`4/4`）：实现 `push_off / pop_off` 与自旋锁 `spin_lock / spin_unlock`
+- [ ] **Exercise EL1.5**（`kern/pmap.c`，`1/2`~`2/2`）：补全 `page_insert` 加锁保护与 `riscv_mmu_enable_secondary`
+- [ ] **Exercise EL1.6**（`kern/env.c` & `kern/syscall_all.c`，`1/3`~`3/3`）：消除 `env_free`、`sys_ipc_recv`、`sys_ipc_try_send` 多核竞态
+- [ ] **Exercise EL1.7**（`kern/sched.c`）：实现多核 `schedule()`，并在 `-smp 1 / 2 / 4` 下通过 `testsmp` 与全部 Lab6 回归测试
 
 ## EL01.10 实验思考
 

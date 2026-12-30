@@ -1,6 +1,7 @@
 # Extra Lab 04：极简教学级 RV32 `cc` 编译器
 
-> **参考答案分支**：`feat/el-04`（基于 `feat/el-03` 开发；建议先按本指导书自行实现，卡壳或验收时可对照 `git diff feat/el-03..feat/el-04`）
+> **挖空起始分支**：`el-04`（完成 EL03 提交后执行 `git merge el-04` 合入本关脚手架，用 `grep -rn "Exercise EL4" user` 查看全部 10 处填空）
+> **标准答案分支**：`feat/el-04`（卡壳或验收后可执行 `git diff el-04..feat/el-04 -- user` 对照本关填空标准答案）
 
 ---
 
@@ -89,11 +90,10 @@ jal  zero, 0          # 若 a0 == 0，执行 J-type 长跳转（±1 MiB 范围�
 - `CallReloc { code_idx, sym_idx }`：调用函数时先发射 `jal ra, 0`，全文件解析完后按目标函数的 `fn->val`（入口指令下标）统一 `patch_jmp`；
 - `DataReloc { code_idx, offset, is_bss }`：引用全局变量或字符串字面量时先发射固定 2 条指令占位 `emit_li_fixed2(RV_A0, 0)`，全文件解析完算出 `data_vaddr = 0x00400000 + ROUND(text_bytes, 4096)` 和 `bss_vaddr` 后，统一调用 `patch_li_fixed2` 回填真实虚拟地址！
 
-> **Exercise EL4.1** 实现 `user/cc/rv32_emit.h` 与 `user/cc/elf_out.h`
-> 1. 在 `user/cc/rv32_emit.h` 中实现 R/I/S/B/U/J 编码器、`split_hi_lo`、`emit_li` / `emit_li_fixed2` / `patch_li_fixed2`、`emit_push` / `emit_pop`、`emit_jz` / `emit_jnz` / `emit_jmp` / `patch_jmp` 以及 `CallReloc` / `DataReloc` 记录函数；
-> 2. 在 `user/cc/elf_out.h` 中实现 `cc_write_elf()`，输出 `e_machine = EM_RISCV (243)`、`e_entry = 0x00400000` 的 ELF32 文件：
->    - `PT_LOAD #0`（`PF_R | PF_X`）：文件偏移 `0x1000` → 虚拟地址 `0x00400000`（`.text`）；
->    - `PT_LOAD #1`（`PF_R | PF_W`）：文件偏移 `0x1000 + ROUND(text_sz, 4096)` → 虚拟地址 `0x00400000 + ROUND(text_sz, 4096)`，`p_filesz = data_sz`，`p_memsz = ROUND(data_sz, 4) + bss_sz`。
+> **Exercise EL4.1** 补全 RV32 立即数拆分、长条件跳转回填与 ELF32 程序头（`user/cc/rv32_emit.h` & `user/cc/elf_out.h`，共 3 空）
+> 1. **`(1/3)` `split_hi_lo`（`user/cc/rv32_emit.h`）**：实现带 `+ 0x800U` 符号扩展补偿的 32 位常量高低位拆分（`hi20` 与 `[-2048, +2047]` 的有符号 `lo12`）；
+> 2. **`(2/3)` `emit_jz` & `patch_jmp`（`user/cc/rv32_emit.h`）**：在 `emit_jz` 中发射 `bne a0, zero, +8` + `jal zero, 0` 组合长跳转并返回 `jal` 下标；在 `patch_jmp` 中保留原指令 `rd` 寄存器号并按 `(target_idx - jal_idx) * 4` 字节偏移回填 J-type 指令；
+> 3. **`(3/3)` `cc_write_elf`（`user/cc/elf_out.h`）**：填写两个按 `BY2PG`（4096）页对齐的 `Elf32_Phdr`：`ph[0]`（`PF_R | PF_X` 代码段，虚拟地址 `0x00400000`，文件偏移 `0x1000`）与 `ph[1]`（`PF_R | PF_W` 数据+BSS 段，虚拟地址 `data_vaddr`，`p_filesz = data_filesz`，`p_memsz = data_memsz`）。
 
 > **Thinking EL4.1**
 > 结合 GMOS `user/lib/spawn.c` 中的 `spawn_mapper()` 实现，想一想：如果把 `.text`（RX）和 `.data`（RW）两个 `PT_LOAD` 段的虚拟地址安排在**同一个 4 KiB 页面内**（没有按 `4096` 页对齐分开），`spawn()` 加载该 ELF 时会发生什么严重后果？
@@ -119,10 +119,8 @@ jal  zero, 0          # 若 a0 == 0，执行 J-type 长跳转（±1 MiB 范围�
   - 解引用 `*` 或下标 `a[i]`：`ty - TY_PTR`；
   - 指针加减整数的步长 `deref_stride(ptr_ty)`：对 `void *` 和 `char *` 为 `1`，对 `int *` / 二级指针为 `4`，对 `struct Node *` 自动等于 `structs[sid].size`！
 
-> **Exercise EL4.2** 实现词法分析器、预处理器与类型/符号表
-> 在 `user/cc.c` 中实现：
-> 1. `next_tok()`：跳过空白、`//` 与 `/* ... */` 注释，支持 `#define` / `#include`，解析十进制/十六进制/八进制整数、转义字符字面量、相邻拼接字符串字面量、C 关键字及全部单/双/三字符运算符（含 `+=`、`<<=`、`->`、`...` 等）；
-> 2. 全局符号表 `gsyms[]`（区分 `SYM_ENUM`、`SYM_GVAR`、`SYM_FUNC`）、局部符号表 `lsyms[]`（支持 `{ ... }` 块级作用域保存与恢复）及 `enum` / `struct` 解析器 `parse_enum_spec()` / `parse_struct_spec()`。
+> **Exercise EL4.2** 实现基于统一输入栈的 `#define` 宏透明展开（`user/cc.c`，共 1 空）
+> 在 `user/cc.c` 的词法分析器 `next_tok()` 标识符分支中：调用 `find_macro(tok_ident)` 检查是否命中已定义宏；若命中且 `!macro_is_active(midx)`（防止宏自递归死循环），直接调用 `push_source(macros[midx].body, NULL, ..., midx)` 将宏体压入 `src_stack` 并 `continue` 重新取词！
 
 ---
 
@@ -183,11 +181,12 @@ body_pc:
 after_pc:
 ```
 
-> **Exercise EL4.3** 实现表达式、控制流与顶层函数/全局变量代码生成
-> 在 `user/cc.c` 中完成：
-> 1. 完整优先级的表达式生成器（含 `sizeof` 投机指令回滚、类型强转、指针步长算术、`&&` / `||` 短路求值、`?:`、前置/后置 `++`/`--` 及全部复合赋值 `+=`..`>>=`）；
-> 2. 语句生成器 `parse_stmt()` / `parse_block()`（支持块级局部变量与局部数组初始化、`if/else`、`while`、`do-while`、C99 `for (int i = 0; ...)`、`break`、`continue`、`return`）；
-> 3. 顶层声明 `parse_top_level()`（支持函数前向声明与定义、`.data` 已初始化全局标量/数组/字符串指针重定位、`.bss` 未初始化全局数组）。
+> **Exercise EL4.3** 实现 `to_rval` 左值/右值转换与指针步长加减算术（`user/cc.c`，共 2 空）
+> 1. **`(1/2)` `to_rval`**：当 `v->is_lval` 为真时，处理数组名退化为指针（`v->ty += TY_PTR`）、结构体保持首地址，对标量/指针根据 `v->ty == TY_CHAR` 发射 `emit_lbu(RV_A0, RV_A0, 0)` 或 `emit_lw(RV_A0, RV_A0, 0)` 并清零 `v->is_lval = 0`；
+> 2. **`(2/2)` `emit_add_sub_values`**：生成 `T0 + A0` 与 `T0 - A0` 代码，支持 `ptr ± int`（将整数侧按 `deref_stride(ptr_ty)` 缩放，结果类型为指针）与 `ptr - ptr`（字节差值算术右移或除以 `deref_stride`，结果类型为 `TY_INT`）。
+
+> **Exercise EL4.4** 实现单遍三跳转 `for` 循环控制流代码生成（`user/cc.c`，共 1 空）
+> 在 `parse_stmt()` 的 `TK_FOR` 分支中，按上方示意图单遍原序发射 `<cond>`（假值 `emit_jz()` 记入 `lc->break_patches`，真值 `j_to_body = emit_jmp()` 跳过 `step`）、`<step>`（设置 `lc->cont_target = step_pc` 供 `continue` 跳转，末尾跳回 `cond_pc`）与 `<body>`（末尾跳回 `step_pc`，循环结束后统一回填 `break_patches`）。
 
 ---
 
@@ -205,14 +204,9 @@ after_pc:
 > **Note EL4.2**
 > 为确保 `runtime.h` 中访问内核只读共享区（`UENVS = 0x7F400000`、`UPAGES = 0x7F800000`、`Filefd`）的结构体字节偏移与内核头文件绝对一致，建议在 `user/cc.c` 顶部加上 `_Static_assert`（校验 `sizeof(struct Page) == 12`、`sizeof(struct Env) == 500` 以及 `env_id`、`env_ipc_value`、`env_runs`、`env_cwd`、`f_file.f_size` 的 `__builtin_offsetof`）。这样未来哪怕你修改了 `struct Env`，编译 `cc.b` 时也会第一时间静态报错提醒！
 
-> **Exercise EL4.4** 完成 `runtime.h`、示例源码 `/examples/*.c` 与 `testcc`
-> 1. 编写 `user/cc/runtime.h`，并在 `user/cc.c` 的 `main()` 中串联 `_start` / `__syscall` 桩发射、输入栈加载、编译循环、重定位回填与 `cc_write_elf()`；
-> 2. 在 `fs/rootfs/examples/` 下添加 4 个典型测试源码（随 `mkfs.ext4 -d` 自动打入镜像 `/examples/`）：
->    - `hello.c`：打印 `getpid()` 与全部命令行参数 `argc / argv`；
->    - `fib.c` + `fib_cfg.h`：测试 `#include`、`#define` 与递归斐波那契 `fib(0..12)`；
->    - `primes.c`：使用 `.bss` 全局数组实现埃氏筛输出质数，测试与管道 `| head` / `| wc` 协作；
->    - `ptr.c`：使用 `struct Node` + `malloc / free` 构建动态链表求和，并用双指针原地反转字符串；
-> 3. 编写自动化回归测试 `user/testcc.c`，将 `cc.b` 与 `testcc.b` 加入 `user/include.mk`。
+> **Exercise EL4.5** 实现变参友好的参数寄存器栈保存与全局重定位回填（`user/cc.c`，共 2 空）
+> 1. **`(1/2)` `parse_top_level` 函数序言**：按地址递增顺序 `s0 - 40 + i * 4` 将参数寄存器 `a0..a_{spill_cnt-1}` 存入栈帧（当 `variadic` 为真时存满 `a0..a7` 共 8 个寄存器，使 `runtime.h` 中 `printf` 的 `(&fmt) + 1` 零魔法工作！），并将具名形参注册进局部符号表 `lsyms[]`；
+> 2. **`(2/2)` `main` 末尾重定位**：遍历 `cc_crelocs` 用 `patch_jmp` 回填所有函数调用目标；计算页对齐后的 `data_vaddr` 与 `bss_vaddr`，遍历 `cc_drelocs`（用 `patch_li_fixed2` 回填 `.text` 中的全局数据地址）与 `dprelocs`（回填 `.data` 中的全局指针初值）。完成后在 GMOS 中运行 `testcc` 及 `/examples/*.c` 验收！
 
 > **Thinking EL4.2**
 > 在 `cc` 编译 `primes.c` 时，全局数组 `int composite[5000];` 没有显式赋初值，被放入了 `.bss`（只增加 `PT_LOAD #1` 的 `p_memsz`，不增加 `p_filesz`）。这不仅让生成的 ELF 文件体积保持小巧，它是如何保证程序启动时 `composite[]` 全为 `0` 的？请追踪 `lib/elfloader.c` 的 `elf_load_seg` 与内核 `sys_mem_alloc` 说明原因。
@@ -269,10 +263,11 @@ RC=42
 
 ## EL04.8 任务列表
 
-- [ ] **Exercise EL4.1**：实现 RV32IM 指令发射器 `user/cc/rv32_emit.h` 与双段页对齐 ELF32 输出器 `user/cc/elf_out.h`
-- [ ] **Exercise EL4.2**：实现统一输入栈词法分析器、`#define` / `#include` 预处理与类型/符号表
-- [ ] **Exercise EL4.3**：实现支持左值/右值不变式的表达式生成器、单遍控制流与函数栈帧代码生成
-- [ ] **Exercise EL4.4**：编写微内核 C 运行时 `user/cc/runtime.h`、`/examples/*.c` 与 `user/testcc.c`，通过管道/重定向与宿主机 `llvm-readelf` / `e2fsck` 验收
+- [ ] **Exercise EL4.1**（`user/cc/rv32_emit.h` & `user/cc/elf_out.h`，`1/3`~`3/3`）：补全 `split_hi_lo`、`emit_jz` / `patch_jmp` 与双段页对齐 `Elf32_Phdr`
+- [ ] **Exercise EL4.2**（`user/cc.c`）：在 `next_tok()` 中实现基于 `SrcFrame` 输入栈的 `#define` 宏透明展开
+- [ ] **Exercise EL4.3**（`user/cc.c`，`1/2`~`2/2`）：实现 `to_rval` 左值/右值转换与 `emit_add_sub_values` 指针步长算术
+- [ ] **Exercise EL4.4**（`user/cc.c`）：实现单遍三跳转 `for` 循环代码生成
+- [ ] **Exercise EL4.5**（`user/cc.c`，`1/2`~`2/2`）：实现变参友好的参数寄存器递增栈保存与函数/数据重定位回填，通过 `testcc` 验收
 
 ## EL04.9 实验思考
 

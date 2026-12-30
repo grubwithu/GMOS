@@ -1,6 +1,7 @@
 # Extra Lab 03：纯 C ext4 文件系统
 
-> **参考答案分支**：`feat/el-03`（基于 `feat/el-02` 开发；建议先按本指导书自行实现，卡壳或验收时可对照 `git diff feat/el-02..feat/el-03`）
+> **挖空起始分支**：`el-03`（完成 EL02 提交后执行 `git merge el-03` 合入本关脚手架，用 `grep -rn "Exercise EL3" fs` 查看全部 9 处填空）
+> **标准答案分支**：`feat/el-03`（卡壳或验收后可执行 `git diff el-03..feat/el-03 -- fs` 对照本关填空标准答案）
 
 ---
 
@@ -40,8 +41,7 @@ Block 0 (4096 B)                 Block 1 (4096 B)          Block B_bm   Block I_
 └──────────┴───────────────────┘ └───────────────────────┘ └──────────┘ └──────────┘ └───────────────────┘ └────────────────────────┘
 ```
 
-> **Exercise EL3.1** 切换 `fs/Makefile` 到 `mkfs.ext4`
-> 修改 `fs/Makefile` 的 `image` 目标：先创建 `../target/rootfs`，将 `rootfs/.` 下的全部文件与子目录以及 `$(USERAPPS)` 拷贝进去，再调用 `/sbin/mkfs.ext4` 生成 16 MiB 的 `../target/fs.img`。生成后可立即用 `/sbin/dumpe2fs -h target/fs.img` 观察实际的块组参数。
+在 `el-03` 分支中，`fs/Makefile` 已切换为上述 `/sbin/mkfs.ext4 -d` 构建流程（生成后可随时用 `/sbin/dumpe2fs -h target/fs.img` 观察实际的块组参数）。
 
 ---
 
@@ -69,13 +69,9 @@ char buffer[BY2PG] __attribute__((aligned(BY2PG)));
 - 只要世界上还有**任何一个客户端进程**映射着这张文件页，`pageref(b->data)` 就一定 **`> 1`**！
 - 因此，LRU 淘汰条件只需同时满足：**`b->refcnt == 0 && pageref(b->data) <= 1`**（若被淘汰块 `b->dirty == 1`，先写回磁盘再复用）。
 
-> **Exercise EL3.2** 升级 `fs/ide.c` 并实现 `fs/bcache.h` / `fs/bcache.c`
-> 1. 将 `fs/ide.c` 升级为 4 KiB（8 扇区）批量 VirtIO-blk DMA（兼容不足 8 扇区的尾块传输）；
-> 2. 新建 `fs/bcache.h` 与 `fs/bcache.c`，实现：
->    - `bcache_init()`、`bread(u_int blockno)`、`bdirty(struct Buf *b)`、`brelse(struct Buf *b)`；
->    - `binvalidate(u_int blockno)`（释放磁盘块时清除对应缓存的 `dirty` 标志，避免写回已删除块的垃圾数据）；
->    - `bsync()`（将所有有效脏块刷回磁盘）；
-> 3. 修改 `user/halt.c`，在 `user_halt` 前先调用一次 `sync()`，确保关机前所有脏块均已落盘。
+> **Exercise EL3.1** 实现 4 KiB 批量 VirtIO-blk 读取与防共享页误淘汰的 LRU 选择（`fs/ide.c` & `fs/bcache.c`，共 2 空）
+> 1. **`(1/2)` `ide_read`（`fs/ide.c`）**：参照下方的 `ide_write`，利用页对齐的 4 KiB `disk.buffer` 按单次最多 `SECT2BLK`（8 扇区）调用 `virtio_blk_xfer(VIRTIO_BLK_T_IN, secno, chunk)` 批量读入数据；
+> 2. **`(2/2)` `bread`（`fs/bcache.c`）**：当块缓存槽全满（`victim < 0`）时，扫描挑选 `lru_tick` 最小且**既未被 `fs_serv` 持有（`refcnt == 0`）、也未被任何客户端通过 `FSREQ_MAP` 共享映射（`pageref(data) <= 1`）**的缓冲槽作为淘汰目标。
 
 > **Thinking EL3.1**
 > 如果某个客户端以可写方式（`O_RDWR` 或 `O_WRONLY`）打开文件并通过 `FSREQ_MAP` 拿到 `PTE_LIBRARY` 共享页，直接修改了内存后**没有调用 `close(fd)` 就直接 `exit()` 退出了**（故未发送 `FSREQ_DIRTY`），怎样保证它的修改不会在后续淘汰或 `sync()` 时丢失？提示：思考在 `serve_map` 分发可写映射的瞬间做标记。
@@ -101,8 +97,9 @@ char buffer[BY2PG] __attribute__((aligned(BY2PG)));
 6. **已释放 Inode 的 `dtime` 检查（Pass 1 必查）**：
    - 当 Inode 位图某位为 `0`（空闲），但磁盘上对应 Inode 槽的 `i_mode != 0 && i_dtime == 0` 时，`e2fsck` 会报错 `Deleted inode X has zero dtime`。最干净的做法是在 `ext4_free_inode()` 中直接将该 256B Inode 槽全部清零写回（`i_mode = 0`）。
 
-> **Exercise EL3.3** 实现 Superblock、块组、位图与 Inode 读写
-> 在 `fs/ext4.h` 与 `fs/ext4.c` 中定义精确对齐（`__attribute__((packed))` + `_Static_assert` 校验大小）的 `ext4_super_block`（1024B）、`ext4_group_desc`（32B）、`ext4_inode`（256B），实现 `ext4_init`、`ext4_alloc_block`、`ext4_free_block`、`ext4_read_inode`、`ext4_write_inode`、`ext4_alloc_inode`、`ext4_free_inode`。
+> **Exercise EL3.2** 实现 ext4 物理块分配与 256B Inode 分配（`fs/ext4.c`，共 2 空）
+> 1. **`(1/2)` `ext4_alloc_block`**：扫描有空闲块的块组位图（`bno >= 2`），置位后**同步扣减** `gds[g].bg_free_blocks_count_lo` 与 `sb.s_free_blocks_count_lo`（调用 `write_gd` / `write_super`），并将新分配的 4 KiB 数据块清零；
+> 2. **`(2/2)` `ext4_alloc_inode`**：跳过 `< first_ino` 的保留 Inode 扫描位图，同步更新空闲 Inode 数（若 `is_dir` 则递增 `gds[g].bg_used_dirs_count_lo`），清零初始化 256B `ext4_inode`，设置 `i_mode`、`i_links_count`（目录为 `2`，文件为 `1`）、**`i_extra_isize = 32`** 与 `init_extent_root(&node)` 后写回磁盘。
 
 ---
 
@@ -136,8 +133,9 @@ Block leaf_bno (4KB): [hdr: depth=0, entries=5, max=340] [ext0] [ext1] [ext2] [e
 > **Note EL3.1**
 > 注意空文件边界：若某个 0 字节文件的 `i_block` 全为 `0`（尚未写入 `0xF30A` 头），首次访问时若 `i_size_lo == 0 && i_blocks_lo == 0`，应自动为其初始化空的 `eh_magic = 0xF30A, eh_max = 4, eh_depth = 0` 头。另外 `ee_len > 0x8000` 在 ext4 规范中代表预分配未初始化区间（真实长度为 `ee_len - 0x8000`），写入时需先清零并去掉 `0x8000` 标志位。
 
-> **Exercise EL3.4** 实现 Extent Tree 映射、分裂与截断
-> 在 `fs/ext4.c` 中实现 `ext4_map_block`（含任意深度读取、相邻区间合并、`depth 0 → 1` 根提升与 `depth == 1` 340 项叶子对半分裂）、`ext4_truncate_inode` 与 `ext4_set_size`。
+> **Exercise EL3.3** 实现 Extent 连续块合并与 `eh_depth: 0 → 1` 根节点分裂提升（`fs/ext4.c`，共 2 空）
+> 1. **`(1/2)` `leaf_try_insert`**：在 `eh_depth == 0` 的叶子节点中定位按 `ee_block` 升序的插入下标 `pos`；若与左邻或右邻 Extent 在逻辑块号与物理块号上同时连续且未满 32768 块则原地合并扩展 `ee_len`，否则在未超出 `eh_max` 时右移腾出 `ext[pos]` 插入新区间；
+> 2. **`(2/2)` `ext4_map_block` 根提升分支**：当 Inode 内联 4 条 Extent 已满时，调用 `ext4_alloc_block(&leaf_bno)` 分配外部 4 KiB 叶子块（**记得 `inode->i_blocks_lo += SECT2BLK`！**），将原 4 条内联 Extent 拷入外部块（`eh_max = EXT_LEAF_MAX`）并调用 `leaf_try_insert` 插入新块，最后把 `inode->i_block` 改写为 `eh_depth = 1, eh_entries = 1` 的索引根指向 `leaf_bno`。
 
 ---
 
@@ -176,11 +174,12 @@ ext4 目录的数据块由一串紧凑排列的变长记录组成，**每条记�
 > **Note EL3.2**
 > 翻看 `user/ls.c` 会发现，`lsdir()` 读完目录后并没有显式调用 `close(fd)` 就退出了进程！因此 `fs/serv.c` 除了在 `serve_close` 里释放目录快照页外，在 `open_alloc()` 发现某个 `opentab[i]` 的 `pageref(o_ff) == 1`（原客户端已退出）并准备复用该槽位时，也必须顺手调用 `open_free_dirsnap(&opentab[i])` 回收旧快照页，防止内存泄漏。
 
-> **Exercise EL3.5** 实现目录/路径操作、对接 `fs/serv.c` 并通过 `testext4`
-> 1. 在 `fs/ext4.c` 中实现 `ext4_dir_iterate`、`ext4_dir_lookup`、`ext4_lookup_path`、`ext4_create`、`ext4_remove`、`ext4_rename`；
-> 2. 在 `user/include/fsreq.h`、`user/lib/fsipc.c`、`user/lib/file.c` 中新增 `FSREQ_RENAME` 与 `rename(oldpath, newpath)`，并简化 `user/mv.c` 直接调用 `rename()`；
-> 3. 重写 `fs/serv.c` 对接 `ext4_*` 接口（移除旧 `fs/fs.c`）；
-> 4. 编写 `user/testext4.c`：覆盖 80 KiB 大文件读写、双文件交错写 10 块强制触发 `eh_depth: 0 → 1` 分裂与跨区间 `ftruncate`、多级目录与 24 文件增删、跨目录移动整个子目录及重启持久化校验。
+> **Exercise EL3.4** 实现变长目录项 `rec_len` 拆分插入与跨目录 `rename` 链接数维护（`fs/ext4.c`，共 2 空）
+> 1. **`(1/2)` `ext4_dir_add`**：扫描现有目录块中的 `ext4_dir_entry_2`，若遇到 `inode == 0 && rec_len >= need` 则原地复用；若有效项的 `rec_len >= used + need`（其中 `used = EXT4_DIR_REC_LEN(de->name_len)`），将前项 `rec_len` 收缩为 `used`，并在 `off + used` 处切分出长度为 `old_rec_len - used` 的新目录项；
+> 2. **`(2/2)` `ext4_rename`**：当跨不同父目录移动子目录（`src_is_dir && old_dir != new_dir`）时，调用 `ext4_dir_set_dotdot(src_ino, new_dir)` 更新其 `".."` 指向，并将旧父目录 `i_links_count--`、新父目录 `i_links_count++` 写回磁盘，确保 `e2fsck` Pass 4 引用计数完全一致。
+
+> **Exercise EL3.5** 实现微内核 `FSREQ_MAP` 目录快照与块缓存桥接（`fs/serv.c`，共 1 空）
+> 在 `fs/serv.c` 中补全 `serve_map()`：若打开句柄为目录（`pOpen->o_isdir`），校验页号并通过 `ipc_send` 共享映射合成目录快照页 `DIRSNAP_VA(slot, filebno)`；若为普通文件，读取 Inode 校验块号范围，调用 `ext4_map_block(..., create=1, &pblk)` 与 `bread(pblk)` 获取块缓存页（若非只读打开则提前标记 `bdirty(b)`），`brelse(b)` 后将 `b->data` 以 `PTE_LIBRARY` 映射给客户端（完成后运行 `testext4` 与宿主机 `/sbin/e2fsck -fn target/fs.img` 验收！）。
 
 > **Thinking EL3.2**
 > 为什么我们构造 `testext4` 的树分裂测试时，要用两个文件 `A` 和 `B` **交替各写 1 个 4KB 块**，而不是直接往单个文件连续写 80 KB？如果往单个文件连续写 80 KB（20 个块），它在 ext4 Inode 里实际会占用几条 `ext4_extent`？
@@ -229,11 +228,11 @@ ext4 目录的数据块由一串紧凑排列的变长记录组成，**每条记�
 
 ## EL03.8 任务列表
 
-- [ ] **Exercise EL3.1**：改造 `fs/Makefile`，使用 `/sbin/mkfs.ext4 -d` 构建标准 16 MiB ext4 镜像
-- [ ] **Exercise EL3.2**：升级 `fs/ide.c` 为 4 KiB 整块 DMA，实现防共享页误淘汰的 `fs/bcache.c`
-- [ ] **Exercise EL3.3**：实现 ext4 Superblock、块组描述符、位图与 256B Inode 分配/读写
-- [ ] **Exercise EL3.4**：实现 Extent Tree 查找、相邻合并、`eh_depth: 0 → 1` 提升、叶子分裂与逆序截断
-- [ ] **Exercise EL3.5**：实现变长目录项、`FSREQ_RENAME`、`fs/serv.c` 对接，通过双次启动 `testext4` 与宿主机 `e2fsck -fn` 零错误校验
+- [ ] **Exercise EL3.1**（`fs/ide.c` & `fs/bcache.c`，`1/2`~`2/2`）：补全 4 KiB 批量 VirtIO-blk 读取与感知 `pageref` 的 LRU 块淘汰
+- [ ] **Exercise EL3.2**（`fs/ext4.c`，`1/2`~`2/2`）：实现 `ext4_alloc_block` 与 256B `ext4_alloc_inode`（含 `i_extra_isize` 与块组统计同步）
+- [ ] **Exercise EL3.3**（`fs/ext4.c`，`1/2`~`2/2`）：实现 Extent 连续区间合并 `leaf_try_insert` 与 `eh_depth: 0 → 1` 根节点提升
+- [ ] **Exercise EL3.4**（`fs/ext4.c`，`1/2`~`2/2`）：实现变长目录项 `rec_len` 拆分插入与跨目录 `rename` 父目录链接计数维护
+- [ ] **Exercise EL3.5**（`fs/serv.c`）：实现 `serve_map` 桥接，通过双次启动 `testext4` 与宿主机 `/sbin/e2fsck -fn target/fs.img` 零错误校验
 
 ## EL03.9 实验思考
 
