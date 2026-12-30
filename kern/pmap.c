@@ -527,7 +527,11 @@ void riscv_mmu_enable(void) {
 		u_int phy_addr = (addr & ~0xA0000000) | 0x10000000;
 		*pte = (phy_addr >> 2) | PTE_W | PTE_R | PTE_X | PTE_V | PTE_G;
 	}
-	
+
+	// Map QEMU virt PLIC (4 MiB region at PA 0x0C000000 -> KVA 0xAC000000) via Sv32 superpage
+	cur_pgdir[PDX(VIR_PLIC_BEGIN)] =
+	    ((PHY_PLIC_BEGIN >> 12) << 10) | PTE_V | PTE_R | PTE_W | PTE_A | PTE_D | PTE_G;
+
 	asm("csrrs x0, sstatus, %0" : :"r"(SSTATUS_SUM));
 	pgdir_refresh();
 	printk("Sv32 Virtual-Memory: MMU enabled.\n");

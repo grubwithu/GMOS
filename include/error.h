@@ -44,6 +44,12 @@
 // File not a valid executable
 #define E_NOT_EXEC 13
 
+// Interrupted by registered hardware IRQ (EL05)
+#define E_INTR 14
+
+// Timed out waiting for IPC / network event (EL05)
+#define E_TIMEOUT 15
+
 /*
  * A quick wrapper around function calls to propagate errors.
  * Use this with caution, as it leaks resources we've acquired so far.

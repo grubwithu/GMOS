@@ -27,6 +27,8 @@ enum {
 	SYS_env_exit,
 	SYS_get_exit_code,
 	SYS_chdir,
+	SYS_irq_register,
+	SYS_ipc_recv_timeout,
 	MAX_SYSNO,
 };
 

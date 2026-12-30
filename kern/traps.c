@@ -1,4 +1,5 @@
 #include <env.h>
+#include <plic.h>
 #include <pmap.h>
 #include <printk.h>
 #include <drivers/dev_sbi.h>
@@ -7,10 +8,10 @@
 #include <sched.h>
 #include <kclock.h>
 
-void handle_time_int();
+void handle_time_int(struct Trapframe *tf);
 
 extern void exception_handlers();
-void _exception_handlers();
+void _exception_handlers(struct Trapframe *tf);
 /* Overview:
  *   The fallback handler when an unknown exception code is encountered.
  *   'genex.S' wraps this function in 'handle_reserved'.
@@ -49,9 +50,15 @@ void handle_load_fault(struct Trapframe *tf) {
     passive_alloc(tf->stval, curenv->env_pgdir, curenv->env_asid);
 }
 
+void ipc_tick_timeouts(void);
+
 void handle_time_int(struct Trapframe *tf) {
     if (curenv) {
         curenv->env_tf = *tf;
+    }
+
+    if (cpuid() == 0) {
+        ipc_tick_timeouts();
     }
 
     clock_set_next_event();
@@ -68,7 +75,15 @@ void _exception_handlers(struct Trapframe *tf) {
         case 0x5:
             handle_time_int(tf);
             break;
-        
+        case 0x9:
+            if (curenv) {
+                curenv->env_tf = *tf;
+            }
+            plic_handle_irq();
+            if (curenv == NULL) {
+                schedule(0);
+            }
+            break;
         default:
             handle_reserved(tf);
             break;
@@ -94,5 +109,7 @@ void _exception_handlers(struct Trapframe *tf) {
 
 void trap_begin(void) {
     u_int stvec = ((u_int)exception_handlers & 0xFFFFFFFCUL);
-    asm("csrrw x0, stvec, %0" : :"r"(stvec));
+    asm volatile("csrrw x0, stvec, %0" : :"r"(stvec));
+    u_int cnt_en = 0x7;
+    asm volatile("csrw scounteren, %0" : :"r"(cnt_en));
 }

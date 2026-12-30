@@ -2,7 +2,7 @@
 #define __KCLOCK_H_
 
 #include <types.h>
-#define CLOCK_TIME_INCREASE 1000000
+#define CLOCK_TIME_INCREASE 100000
 
 void clock_init(void);
 

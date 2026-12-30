@@ -1,6 +1,7 @@
 #include <cpu.h>
 #include <env.h>
 #include <mmu.h>
+#include <plic.h>
 #include <pmap.h>
 #include <printk.h>
 #include <sched.h>
@@ -534,6 +535,54 @@ int sys_chdir(const char *path) {
  * Additional syscalls for extended labs (EL02 ~ EL05) are registered below.
  */
 
+int sys_irq_register(u_int irq) {
+	int r = plic_register_env(irq, curenv->env_id);
+	if (r == 0) {
+		curenv->env_irq = irq;
+	}
+	return r;
+}
+
+int sys_ipc_recv_timeout(u_int dstva, u_int timeout_ticks) {
+	if (dstva != 0 && is_illegal_va(dstva)) {
+		return -E_INVAL;
+	}
+
+	/* Event-driven microkernel wait for IPC message, bound PLIC IRQ, or timer expiry:
+	 * Step 1: If curenv->env_irq != 0, under sched_lock call plic_unmask_for_env(e->env_irq)
+	 *         and if plic_consume_pending(e->env_irq) != 0, unlock and return -E_INTR!
+	 * Step 2: Save e->env_tf = *this_cpu()->tf_temp (with regs[10] = 0) BEFORE acquiring
+	 *         sched_lock to sleep.
+	 * Step 3: Under sched_lock, re-check plic_consume_pending(e->env_irq) (return -E_INTR if
+	 *         an IRQ arrived), else set env_ipc_dstva = dstva, env_ipc_recving = 1,
+	 *         env_ipc_timeout = timeout_ticks, env_status = ENV_NOT_RUNNABLE, env_cpu = -1,
+	 *         detach cpu_env = NULL, switch to kpgdir + pgdir_refresh(), unlock, and schedule(1).
+	 */
+	/* Exercise EL5.1: Your code here. (2/2) */
+	(void)timeout_ticks;
+	panic("Exercise EL5.1 (2/2) not implemented");
+	return -E_INVAL;
+}
+
+void ipc_tick_timeouts(void) {
+	spin_lock(&sched_lock);
+	for (int i = 0; i < NENV; i++) {
+		struct Env *e = &envs[i];
+		if (e->env_status == ENV_NOT_RUNNABLE && e->env_ipc_recving &&
+		    e->env_ipc_timeout > 0) {
+			e->env_ipc_timeout--;
+			if (e->env_ipc_timeout == 0) {
+				e->env_ipc_recving = 0;
+				e->env_tf.regs[10] = (unsigned long)(-E_TIMEOUT);
+				e->env_status = ENV_RUNNABLE;
+				e->env_cpu = -1;
+				TAILQ_INSERT_TAIL(&env_sched_list, e, env_sched_link);
+			}
+		}
+	}
+	spin_unlock(&sched_lock);
+}
+
 void *syscall_table[MAX_SYSNO] = {
     [SYS_putchar] = sys_putchar,
     [SYS_print_cons] = sys_print_cons,
@@ -558,6 +607,8 @@ void *syscall_table[MAX_SYSNO] = {
 	[SYS_env_exit] = sys_env_exit,
 	[SYS_get_exit_code] = sys_get_exit_code,
 	[SYS_chdir] = sys_chdir,
+	[SYS_irq_register] = sys_irq_register,
+	[SYS_ipc_recv_timeout] = sys_ipc_recv_timeout,
 };
 
 /* Overview:

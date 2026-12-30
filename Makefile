@@ -33,7 +33,7 @@ ifeq ($(call lab-ge,4),true)
 endif
 
 ifeq ($(call lab-ge,5),true)
-	user_modules    += fs
+	user_modules    += fs net
 	targets         += fs-image
 endif
 
@@ -77,6 +77,7 @@ fs-image: $(target_dir) user
 	$(MAKE) --directory=fs image fs-files="$(addprefix ../, $(fs-files))"
 
 fs: user
+net: user
 user: lib
 
 clean:
@@ -103,7 +104,8 @@ clean:
 # 	gxemul $(gxemul_flags) $(gxemul_files)
 
 SMP                     ?= 2
-qemu_common_flags       := -kernel $(mos_elf) -smp $(SMP) -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=$(user_disk),if=none,format=raw,id=hd -device virtio-blk-device,drive=hd
+qemu_net_flags          := -netdev user,id=net0,hostfwd=tcp::18080-:80,hostfwd=udp::19999-:9999 -device virtio-net-device,netdev=net0
+qemu_common_flags       := -kernel $(mos_elf) -smp $(SMP) -m 64M -nographic -global virtio-mmio.force-legacy=false -machine virt -drive file=$(user_disk),if=none,format=raw,id=hd -device virtio-blk-device,drive=hd $(qemu_net_flags)
 
 run: $(sbi_dep)
 	qemu-system-riscv32 $(qemu_bios_flags) $(qemu_common_flags)

@@ -27,7 +27,7 @@ ifeq ($(call lab-ge,6), true)
 			testpiperace.x \
 			testptelibrary.x
 
-	USERLIB      += wait.o spawn.o pipe.o malloc.o path.o readline.o
+	USERLIB      += wait.o spawn.o pipe.o malloc.o path.o readline.o sock.o
 	USERAPPS     := num.b  \
 			echo.b \
 			halt.b \
@@ -45,6 +45,12 @@ ifeq ($(call lab-ge,6), true)
 			wc.b \
 			grep.b \
 			cc.b \
+			ifconfig.b \
+			ping.b \
+			dns.b \
+			httpget.b \
+			httpd.b \
+			testnet.b \
 			testmalloc.b \
 			testext4.b \
 			testcc.b \

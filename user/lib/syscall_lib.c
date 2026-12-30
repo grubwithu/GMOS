@@ -95,3 +95,11 @@ int syscall_get_exit_code(u_int envid, int *code) {
 int syscall_chdir(const char *path) {
 	return msyscall(SYS_chdir, path);
 }
+
+int syscall_irq_register(u_int irq) {
+	return msyscall(SYS_irq_register, irq);
+}
+
+int syscall_ipc_recv_timeout(void *dstva, u_int timeout_ticks) {
+	return msyscall(SYS_ipc_recv_timeout, dstva, timeout_ticks);
+}
